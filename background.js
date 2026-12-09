@@ -561,7 +561,9 @@ const NotebookLMAPI = {
         await this.addSources(targetNotebookId, urls, activeTokens);
         copied += batch.length;
       } catch (e) {
-        errors.push({ ids: batch.map(b => b.source.id), message: e.message });
+        for (const b of batch) {
+          errors.push({ id: b.source.id, title: b.source.title, message: e.message });
+        }
       }
     }
 
@@ -849,7 +851,9 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm && alarm.name === MCP_RECONNECT_ALARM) {
-    ensureMcpBridge().catch(err => console.error('MCP bridge alarm reconnect error:', err));
+    ensureMcpBridge({ fromAlarm: true }).catch(err =>
+      console.error('MCP bridge alarm reconnect error:', err)
+    );
   }
 });
 
@@ -920,6 +924,7 @@ async function handleMessage(request, sender) {
     'mcp-get-status',
     'mcp-set-enabled',
     'mcp-set-allow-delete',
+    'mcp-set-allow-tab-pdf',
     'mcp-rotate-token',
     'mcp-set-port',
     'mcp-reconnect-now'
@@ -1077,6 +1082,9 @@ async function handleMessage(request, sender) {
 
     case 'mcp-set-allow-delete':
       return await setMcpAllowDelete(params.allowDelete);
+
+    case 'mcp-set-allow-tab-pdf':
+      return await setMcpAllowTabPdf(params.allowTabPdf);
 
     case 'mcp-rotate-token':
       return await rotateMcpToken();
@@ -1621,23 +1629,13 @@ async function importPendingSnipe(snipeKey, notebookId, tokens = null) {
   }
   pendingSnipeInFlight.add(key);
   let snipeData = null;
-  let sourceStorage = 'session';
   try {
     let stored = null;
     if (chrome.storage.session) {
       const sess = await chrome.storage.session.get(key);
       if (sess && sess[key]) {
         stored = sess[key];
-        sourceStorage = 'session';
         await chrome.storage.session.remove(key);
-      }
-    }
-    if (!stored && key === 'pendingSnipe') {
-      const loc = await chrome.storage.local.get(key);
-      if (loc && loc[key]) {
-        stored = loc[key];
-        sourceStorage = 'local';
-        await chrome.storage.local.remove(key);
       }
     }
     if (!stored || !stored.text) {
@@ -1653,13 +1651,9 @@ async function importPendingSnipe(snipeKey, notebookId, tokens = null) {
     };
   } catch (error) {
     // Restore snippet on send failure so user can retry
-    if (snipeData) {
+    if (snipeData && chrome.storage.session) {
       try {
-        if (sourceStorage === 'session' && chrome.storage.session) {
-          await chrome.storage.session.set({ [key]: snipeData });
-        } else {
-          await chrome.storage.local.set({ [key]: snipeData });
-        }
+        await chrome.storage.session.set({ [key]: snipeData });
       } catch (restoreErr) {
         // ignore restore error
       }
@@ -1884,6 +1878,7 @@ async function readMcpConfig({ ensureToken = false } = {}) {
   const stored = await chrome.storage.local.get([
     'mcpEnabled',
     'mcpAllowDelete',
+    'mcpAllowTabPdf',
     'mcpToken',
     'mcpPort'
   ]);
@@ -1901,6 +1896,7 @@ async function readMcpConfig({ ensureToken = false } = {}) {
   return {
     enabled: stored.mcpEnabled === true,
     allowDelete: stored.mcpAllowDelete === true,
+    allowTabPdf: stored.mcpAllowTabPdf === true,
     token,
     port
   };
@@ -1935,7 +1931,7 @@ const mcpHandlers = {
       const syncStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
       authuser = NotebookLMRPC.resolveSelectedAccountIndex(syncStorage);
     }
-    const localStorage = await chrome.storage.local.get(['mcpAllowDelete']);
+    const localStorage = await chrome.storage.local.get(['mcpAllowDelete', 'mcpAllowTabPdf']);
     let hasSession = false;
     try {
       await NotebookLMAPI.getTokens(authuser);
@@ -1948,6 +1944,7 @@ const mcpHandlers = {
       connected: true,
       protocolVersion: McpProtocol.PROTOCOL_VERSION,
       allowDelete: localStorage.mcpAllowDelete === true,
+      allowTabPdf: localStorage.mcpAllowTabPdf === true,
       accountIndex: authuser,
       hasSession
     };
@@ -1966,7 +1963,8 @@ const mcpHandlers = {
     }
     const { tokens } = await getMcpAuthContext(ctx);
     assertMcpSessionActive(ctx);
-    return await NotebookLMAPI.createNotebook(params.title.trim(), params.emoji || '📔', tokens);
+    const created = await NotebookLMAPI.createNotebook(params.title.trim(), '📔', tokens);
+    return { id: created.id, name: created.name };
   },
 
   async get_sources(params, ctx = null) {
@@ -2073,6 +2071,15 @@ const mcpHandlers = {
       );
     }
 
+    const assertTabPdfAllowed = async () => {
+      const localNow = await chrome.storage.local.get(['mcpAllowTabPdf']);
+      if (localNow.mcpAllowTabPdf !== true) {
+        throw makeMcpError('TAB_PDF_DISABLED', 'Active tab PDF capture is disabled in extension settings');
+      }
+    };
+
+    await assertTabPdfAllowed();
+
     const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
     if (!win || win.id === undefined) {
       throw makeMcpError('NO_ACTIVE_TAB', 'No normal Chrome window is open');
@@ -2137,6 +2144,7 @@ const mcpHandlers = {
       const pdfBase64 = await generatePdf(tab.id, {
         beforePrintCheck: async () => {
           assertMcpSessionActive(ctx);
+          await assertTabPdfAllowed();
           if (navigatedDuringCapture) {
             throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated before PDF capture');
           }
@@ -2148,6 +2156,7 @@ const mcpHandlers = {
       });
 
       assertMcpSessionActive(ctx);
+      await assertTabPdfAllowed();
 
       if (navigatedDuringCapture) {
         throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated during PDF capture');
@@ -2274,7 +2283,7 @@ const mcpHandlers = {
 };
 globalThis.mcpHandlers = mcpHandlers;
 
-async function _ensureMcpBridgeUnlocked() {
+async function _ensureMcpBridgeUnlocked({ fromAlarm = false } = {}) {
   const cfg = await readMcpConfig({ ensureToken: false });
 
   if (!cfg.enabled) {
@@ -2308,6 +2317,11 @@ async function _ensureMcpBridgeUnlocked() {
         const stored = await chrome.storage.local.get(['mcpAllowDelete']);
         return stored.mcpAllowDelete === true;
       },
+      allowTabPdf: readyCfg.allowTabPdf,
+      isTabPdfAllowed: async () => {
+        const stored = await chrome.storage.local.get(['mcpAllowTabPdf']);
+        return stored.mcpAllowTabPdf === true;
+      },
       getAccountKey: async () => {
         const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
         return NotebookLMRPC.resolveSelectedAccountIndex(storage);
@@ -2322,14 +2336,19 @@ async function _ensureMcpBridgeUnlocked() {
       await mcpBridgeClient.rotateToken(readyCfg.token);
     }
     mcpBridgeClient.setAllowDelete(readyCfg.allowDelete);
+    mcpBridgeClient.setAllowTabPdf(readyCfg.allowTabPdf);
     await mcpBridgeClient.setPort(readyCfg.port);
+  }
+
+  if (fromAlarm && mcpBridgeClient.state === 'superseded') {
+    return;
   }
 
   await mcpBridgeClient.connect();
 }
 
-function ensureMcpBridge() {
-  return enqueueMcpConfigOp(() => _ensureMcpBridgeUnlocked());
+function ensureMcpBridge(opts = {}) {
+  return enqueueMcpConfigOp(() => _ensureMcpBridgeUnlocked(opts));
 }
 
 async function getMcpUiStatus() {
@@ -2341,12 +2360,14 @@ async function getMcpUiStatus() {
         connected: false,
         activeSessions: 0,
         allowDelete: cfg.allowDelete,
+        allowTabPdf: cfg.allowTabPdf,
         lastError: null
       };
 
   return {
     enabled: cfg.enabled,
     allowDelete: cfg.allowDelete,
+    allowTabPdf: cfg.allowTabPdf,
     token: cfg.token,
     port: cfg.port,
     extensionId: chrome.runtime.id,
@@ -2370,6 +2391,17 @@ function setMcpAllowDelete(allowDelete) {
     await chrome.storage.local.set({ mcpAllowDelete: next });
     if (mcpBridgeClient) {
       mcpBridgeClient.setAllowDelete(next);
+    }
+    return await getMcpUiStatus();
+  });
+}
+
+function setMcpAllowTabPdf(allowTabPdf) {
+  return enqueueMcpConfigOp(async () => {
+    const next = Boolean(allowTabPdf);
+    await chrome.storage.local.set({ mcpAllowTabPdf: next });
+    if (mcpBridgeClient) {
+      mcpBridgeClient.setAllowTabPdf(next);
     }
     return await getMcpUiStatus();
   });

@@ -308,6 +308,19 @@ describe('v1.4 Opus 5.5 pre-release audit regression suite', () => {
       ws2.dispatch('open');
       ws2.dispatch('message', { data: JSON.stringify({ type: 'hub_hello', protocolVersion: 1 }) });
       await reconnectPromise;
+
+      // background.js MCP_RECONNECT_ALARM must NOT auto-reconnect a superseded client every 30s
+      const bgSrc = readText('background.js');
+      assert.match(
+        bgSrc,
+        /ensureMcpBridge\(\s*\{\s*fromAlarm:\s*true\s*\}\s*\)/,
+        'MCP_RECONNECT_ALARM must pass { fromAlarm: true } to ensureMcpBridge'
+      );
+      assert.match(
+        bgSrc,
+        /fromAlarm[\s\S]{0,120}state\s*===\s*['"]superseded['"]/,
+        '_ensureMcpBridgeUnlocked must not reconnect when fromAlarm is true and client state is superseded'
+      );
     });
   });
 
@@ -823,7 +836,7 @@ describe('v1.4 Opus 5.5 pre-release audit regression suite', () => {
       });
 
       const res = await sandbox.mcpHandlers.create_notebook({ title: 'Test Notebook', emoji: '🚀' });
-      assert.deepEqual(res, {
+      assert.deepEqual({ ...res }, {
         id: '11111111-1111-1111-1111-111111111111',
         name: 'Test Notebook'
       });

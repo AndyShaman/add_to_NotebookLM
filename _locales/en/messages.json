@@ -236,7 +236,7 @@
     "description": "YouTube settings title"
   },
   "settings_youtubeHint": {
-    "message": "Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos or comments.",
+    "message": "Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos — or import comments from individual videos and Shorts.",
     "description": "YouTube settings hint"
   },
   "settings_about": {
@@ -467,6 +467,10 @@
     "message": "No links found on this page",
     "description": "Message shown when the page has no links to grab"
   },
+  "popup_permissionDenied": {
+    "message": "Permission for this YouTube domain is required to parse comments.",
+    "description": "Error shown when user denies optional YouTube host permission"
+  },
   "bulk_loadFromRss": {
     "message": "Load from RSS",
     "description": "Load feed button text"
@@ -601,6 +605,10 @@
     "message": "Connected to local MCP bridge",
     "description": "MCP status when connected to local hub"
   },
+  "mcp_statusSuperseded": {
+    "message": "Connected in another Chrome profile — click Reconnect to take over",
+    "description": "MCP status when superseded by another Chrome profile"
+  },
   "mcp_sessionsCount": {
     "message": "Active agent sessions: $COUNT$",
     "description": "Number of authenticated AI agent sessions",
@@ -620,7 +628,7 @@
     "description": "Master opt-in toggle for MCP bridge"
   },
   "mcp_dataFlowNotice": {
-    "message": "Runs strictly locally on 127.0.0.1. Notebook data is shared only with the desktop AI agent you connect — never with the extension developer.",
+    "message": "Runs strictly locally on 127.0.0.1. Notebook data is shared only with the desktop AI agent you connect — never with the extension developer. Note: the connected agent may send tool results to its configured AI provider under that agent's and provider's privacy policy.",
     "description": "Privacy and data-flow notice for MCP bridge"
   },
   "mcp_allowDelete": {
@@ -630,6 +638,14 @@
   "mcp_allowDeleteWarning": {
     "message": "Off by default for safety. Enable only when you explicitly want a connected AI agent to remove sources from your notebooks.",
     "description": "Warning hint under allow delete toggle"
+  },
+  "mcp_allowTabPdf": {
+    "message": "Allow agent to capture active tab as PDF",
+    "description": "Separate opt-in toggle allowing MCP add_tab_pdf tool"
+  },
+  "mcp_allowTabPdfWarning": {
+    "message": "Off by default for safety. Enable only when you explicitly want a connected AI agent to capture your currently focused http(s) tab as PDF (shows Chrome's debugger banner during capture).",
+    "description": "Warning hint under allow active tab PDF toggle"
   },
   "mcp_tokenLabel": {
     "message": "Bridge Token (384-bit HMAC-SHA384 secret):",

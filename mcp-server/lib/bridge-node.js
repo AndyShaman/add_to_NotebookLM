@@ -40,7 +40,7 @@ class AgentSession {
     return Boolean(sessionId && this.sessionId && sessionId === this.sessionId);
   }
 
-  _resetAuth(reasonError = null) {
+  _resetAuth(reasonError = null, { notifyClose = false } = {}) {
     if (this._handshakeTimer) {
       clearTimeout(this._handshakeTimer);
       this._handshakeTimer = null;
@@ -50,11 +50,21 @@ class AgentSession {
     this._handshakeResolve = null;
     this._handshakeReject = null;
 
+    const prevSessionId = this.sessionId;
     this.authState = 'idle';
+    this.sessionId = null;
     this.sessionKey = null;
     this.agentNonce = null;
     this.seq = 0;
     this.lastResSeq = 0;
+
+    if (notifyClose && prevSessionId) {
+      try {
+        this.sendRaw({ type: 'session_closed', sessionId: prevSessionId });
+      } catch (e) {
+        // Ignore transport errors while notifying session cleanup
+      }
+    }
 
     if (rejectHs && reasonError) {
       rejectHs(reasonError);
@@ -138,7 +148,9 @@ class AgentSession {
       this._handshakeResolve = resolve;
       this._handshakeReject = reject;
       this._handshakeTimer = setTimeout(() => {
-        this._resetAuth(makeError('HANDSHAKE_TIMEOUT', 'Timed out waiting for E2E handshake'));
+        this._resetAuth(makeError('HANDSHAKE_TIMEOUT', 'Timed out waiting for E2E handshake'), {
+          notifyClose: true
+        });
       }, 10000);
       if (typeof this._handshakeTimer.unref === 'function') this._handshakeTimer.unref();
     });
@@ -179,13 +191,16 @@ class AgentSession {
           makeError(
             'PROTOCOL_MISMATCH',
             `Unsupported extension protocol version: ${msg.protocolVersion}`
-          )
+          ),
+          { notifyClose: true }
         );
         return;
       }
 
       if (typeof msg.extNonce !== 'string' || !msg.extNonce || typeof msg.extProof !== 'string') {
-        this._resetAuth(makeError('AUTH_FAILED', 'Malformed e2e_challenge from extension'));
+        this._resetAuth(makeError('AUTH_FAILED', 'Malformed e2e_challenge from extension'), {
+          notifyClose: true
+        });
         return;
       }
 
@@ -200,7 +215,8 @@ class AgentSession {
       if (!ServerProtocol.timingSafeEqualHex(msg.extProof, expectedExtProof)) {
         // Reject rogue/mismatched extension immediately — NEVER send agentProof or rpc_request
         this._resetAuth(
-          makeError('AUTH_FAILED', 'Extension proof verification failed (token mismatch)')
+          makeError('AUTH_FAILED', 'Extension proof verification failed (token mismatch)'),
+          { notifyClose: true }
         );
         return;
       }
@@ -237,7 +253,9 @@ class AgentSession {
         typeof msg.readyProof !== 'string' ||
         msg.protocolVersion !== ServerProtocol.PROTOCOL_VERSION
       ) {
-        this._resetAuth(makeError('AUTH_FAILED', 'Missing or malformed e2e_ready proof'));
+        this._resetAuth(makeError('AUTH_FAILED', 'Missing or malformed e2e_ready proof'), {
+          notifyClose: true
+        });
         return;
       }
       const expectedReadyProof = ServerProtocol.makeReadyProof(
@@ -247,7 +265,9 @@ class AgentSession {
         Boolean(msg.allowDelete)
       );
       if (!ServerProtocol.timingSafeEqualHex(msg.readyProof, expectedReadyProof)) {
-        this._resetAuth(makeError('AUTH_FAILED', 'Invalid e2e_ready proof from extension'));
+        this._resetAuth(makeError('AUTH_FAILED', 'Invalid e2e_ready proof from extension'), {
+          notifyClose: true
+        });
         return;
       }
       if (this._handshakeTimer) {
@@ -359,11 +379,11 @@ class AgentSession {
 
     this._inFlightCount += 1;
     try {
+      const callStart = Date.now();
       await this.waitForExtensionOnline(this.coldStartWaitMs);
 
-      const authStart = Date.now();
       await this.ensureAuthenticated();
-      const authElapsed = Date.now() - authStart;
+      const totalElapsed = Date.now() - callStart;
 
       if (this.authState !== 'ready' || !this.sessionKey) {
         throw makeError('AUTH_FAILED', 'Session authentication was reset');
@@ -403,7 +423,7 @@ class AgentSession {
         method === 'ask_notebook' || method === 'add_tab_pdf'
           ? ServerProtocol.LONG_RPC_TIMEOUT_MS
           : ServerProtocol.DEFAULT_RPC_TIMEOUT_MS;
-      const timeoutMs = Math.max(10000, baseTimeoutMs - authElapsed);
+      const timeoutMs = Math.max(10000, baseTimeoutMs - totalElapsed);
 
       return await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
@@ -628,7 +648,7 @@ class BridgeNode {
     this.activeExtensionWs = ws;
     if (prev && prev !== ws) {
       this._clearPeerRoutes();
-      prev.close(1000, 'Superseded by newer extension connection');
+      prev.close(4001, 'Superseded by newer extension connection');
     }
 
     ws.sendJson({ type: 'hub_hello', protocolVersion: ServerProtocol.PROTOCOL_VERSION });
@@ -717,6 +737,17 @@ class BridgeNode {
         return;
       }
 
+      if (msg.type === 'session_closed') {
+        if (existingOwner === peerWs) {
+          ownedSessions.delete(msg.sessionId);
+          this.sessionToPeer.delete(msg.sessionId);
+          if (this.activeExtensionWs) {
+            this.activeExtensionWs.sendJson({ type: 'session_closed', sessionId: msg.sessionId });
+          }
+        }
+        return;
+      }
+
       if (!existingOwner) {
         if (ownedSessions.size >= MAX_SESSIONS_PER_PEER) {
           peerWs.sendJson({
@@ -786,6 +817,13 @@ class BridgeNode {
       const peerWs = this.sessionToPeer.get(msg.sessionId);
       if (peerWs) {
         const sent = peerWs.sendJson(msg);
+        if (msg.type === 'e2e_error' || msg.type === 'session_closed') {
+          this.sessionToPeer.delete(msg.sessionId);
+          const peerOwned = this.peerSessions.get(peerWs);
+          if (peerOwned) {
+            peerOwned.delete(msg.sessionId);
+          }
+        }
         if (!sent) {
           peerWs.close(1008, 'Write buffer overloaded');
         }

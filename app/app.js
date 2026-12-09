@@ -7,7 +7,7 @@ let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount, ne
 let pendingSnipeCard, pendingSnipeTitle, pendingSnipePreview, importSnipeBtn, dismissSnipeBtn;
 let linksPanel, tabsPanel, settingsPanel, mcpPanel;
 let mcpStatusBanner, mcpStatusLabel, mcpSessionsLabel, mcpReconnectBtn;
-let mcpEnabledCheckbox, mcpAllowDeleteCheckbox;
+let mcpEnabledCheckbox, mcpAllowDeleteCheckbox, mcpAllowTabPdfCheckbox;
 let mcpTokenInput, mcpToggleTokenBtn, mcpCopyTokenBtn, mcpRotateTokenBtn;
 let mcpPortInput, mcpSavePortBtn;
 let mcpCopyPromptBtn, mcpCopyPromptSafeBtn, mcpCopyConfigBtn;
@@ -68,6 +68,7 @@ async function init() {
   mcpReconnectBtn = document.getElementById('mcp-reconnect-btn');
   mcpEnabledCheckbox = document.getElementById('mcp-enabled');
   mcpAllowDeleteCheckbox = document.getElementById('mcp-allow-delete');
+  mcpAllowTabPdfCheckbox = document.getElementById('mcp-allow-tab-pdf');
   mcpTokenInput = document.getElementById('mcp-token-input');
   mcpToggleTokenBtn = document.getElementById('mcp-toggle-token-btn');
   mcpCopyTokenBtn = document.getElementById('mcp-copy-token-btn');
@@ -204,7 +205,7 @@ async function init() {
   applyHashTab();
   window.addEventListener('hashchange', applyHashTab);
 
-  // Resolve per-snipe storage key from ?snipeId= (with legacy pendingSnipe fallback when no snipeId)
+  // Resolve per-snipe storage key from ?snipeId=
   let snipeId = null;
   if (typeof location !== 'undefined' && location.search) {
     try {
@@ -216,9 +217,7 @@ async function init() {
   const snipeKey = snipeId ? `pendingSnipe_${snipeId}` : 'pendingSnipe';
 
   // Check for pending URL / links from context menu or popup
-  const localKeys = snipeId
-    ? ['pendingUrl', 'pendingTitle', 'pendingLinks']
-    : ['pendingUrl', 'pendingTitle', 'pendingLinks', 'pendingSnipe'];
+  const localKeys = ['pendingUrl', 'pendingTitle', 'pendingLinks'];
   const storage = await chrome.storage.local.get(localKeys);
   if (storage.pendingUrl) {
     linksInput.value = storage.pendingUrl;
@@ -234,7 +233,7 @@ async function init() {
     chrome.storage.local.remove(['pendingLinks']);
   }
 
-  // Check for pending Highlight & Snipe text snippet (stored in chrome.storage.session; legacy fallback in storage.local)
+  // Check for pending Highlight & Snipe text snippet (stored ephemerally in chrome.storage.session)
   let loadedSnipe = null;
   if (chrome.storage.session && typeof chrome.storage.session.get === 'function') {
     try {
@@ -243,9 +242,6 @@ async function init() {
     } catch (e) {
       loadedSnipe = null;
     }
-  }
-  if (!loadedSnipe && !snipeId && storage.pendingSnipe) {
-    loadedSnipe = storage.pendingSnipe;
   }
   if (loadedSnipe && loadedSnipe.text) {
     pendingSnipe = loadedSnipe;
@@ -720,9 +716,6 @@ async function handleDismissPendingSnipe() {
   pendingSnipeStorageKey = null;
   if (chrome.storage.session && typeof chrome.storage.session.remove === 'function') {
     await chrome.storage.session.remove(keyToRemove).catch(() => {});
-  }
-  if (keyToRemove === 'pendingSnipe') {
-    await chrome.storage.local.remove(keyToRemove).catch(() => {});
   }
   if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
   updateImportButtons();
@@ -1291,6 +1284,37 @@ function initMcpListeners() {
     });
   }
 
+  if (mcpAllowTabPdfCheckbox) {
+    mcpAllowTabPdfCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpAllowTabPdfCheckbox.checked;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({
+          cmd: 'mcp-set-allow-tab-pdf',
+          allowTabPdf: mcpAllowTabPdfCheckbox.checked
+        });
+        if (!res || res.error) {
+          mcpAllowTabPdfCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update active tab PDF capture permission');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+      } catch (e) {
+        mcpAllowTabPdfCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
   if (mcpReconnectBtn) {
     mcpReconnectBtn.addEventListener('click', async () => {
       mcpMutationInFlight++;
@@ -1434,6 +1458,24 @@ function initMcpListeners() {
       );
     });
   }
+
+  if (mcpCursorDeeplink) {
+    mcpCursorDeeplink.addEventListener('click', (e) => {
+      e.preventDefault();
+      const artifacts = buildCurrentMcpArtifacts({ redactToken: false });
+      if (!artifacts || !artifacts.cursorDeeplink) return;
+      window.location.href = artifacts.cursorDeeplink;
+    });
+  }
+
+  if (mcpVscodeDeeplink) {
+    mcpVscodeDeeplink.addEventListener('click', (e) => {
+      e.preventDefault();
+      const artifacts = buildCurrentMcpArtifacts({ redactToken: false });
+      if (!artifacts || !artifacts.vscodeDeeplink) return;
+      window.location.href = artifacts.vscodeDeeplink;
+    });
+  }
 }
 
 async function copyTextToClipboard(text, successMsg) {
@@ -1500,24 +1542,23 @@ function renderMcpTokenVisibility() {
 }
 
 function renderMcpArtifacts() {
-  const realArtifacts = buildCurrentMcpArtifacts({ redactToken: false });
   const previewArtifacts = buildCurrentMcpArtifacts({ redactToken: true });
-  if (!realArtifacts) return;
+  if (!previewArtifacts) return;
 
   if (mcpDownloadMcpbLink) {
-    mcpDownloadMcpbLink.href = realArtifacts.mcpbDownloadUrl;
+    mcpDownloadMcpbLink.href = previewArtifacts.mcpbDownloadUrl;
   }
   if (mcpCursorDeeplink) {
-    mcpCursorDeeplink.href = realArtifacts.cursorDeeplink;
+    mcpCursorDeeplink.href = '#';
   }
   if (mcpVscodeDeeplink) {
-    mcpVscodeDeeplink.href = realArtifacts.vscodeDeeplink;
+    mcpVscodeDeeplink.href = '#';
   }
   if (mcpCliCommand) {
     mcpCliCommand.textContent =
       mcpPlatformOs === 'win' ? 'cmd /c npx -y add-to-notebooklm-mcp' : 'npx -y add-to-notebooklm-mcp';
   }
-  if (mcpConfigPreview && previewArtifacts) {
+  if (mcpConfigPreview) {
     mcpConfigPreview.textContent = previewArtifacts.configJson;
   }
 }
@@ -1530,6 +1571,9 @@ function renderMcpState() {
   }
   if (mcpAllowDeleteCheckbox) {
     mcpAllowDeleteCheckbox.checked = Boolean(mcpState.allowDelete);
+  }
+  if (mcpAllowTabPdfCheckbox) {
+    mcpAllowTabPdfCheckbox.checked = Boolean(mcpState.allowTabPdf);
   }
   if (mcpTokenInput) {
     mcpTokenInput.value = mcpState.token || '';
@@ -1562,6 +1606,9 @@ function renderMcpState() {
       } else if (st.state === 'connecting') {
         key = 'mcp_statusConnecting';
         fallback = 'Connecting to local MCP server...';
+      } else if (st.state === 'superseded') {
+        key = 'mcp_statusSuperseded';
+        fallback = 'Connected in another Chrome profile — click Reconnect to take over';
       } else {
         key = 'mcp_statusWaiting';
         fallback = 'Waiting for desktop AI agent on 127.0.0.1...';

@@ -2,6 +2,7 @@
 
 const { StringDecoder } = require('node:string_decoder');
 const ServerProtocol = require('./protocol.js');
+const PKG_VERSION = require('../package.json').version;
 
 const TOOL_NAMES = new Set(ServerProtocol.TOOL_DEFINITIONS.map(t => t.name));
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
@@ -13,7 +14,7 @@ class McpStdioServer {
     input = process.stdin,
     output = process.stdout,
     bridge,
-    serverInfo = { name: 'add-to-notebooklm-mcp', version: '1.4.0' },
+    serverInfo = { name: 'add-to-notebooklm-mcp', version: PKG_VERSION },
     maxLineBytes = MAX_LINE_BYTES,
     maxInFlight = MAX_IN_FLIGHT
   } = {}) {

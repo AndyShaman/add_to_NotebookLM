@@ -55,7 +55,7 @@ Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemin
 
 **Optional Local MCP Bridge (Any Desktop AI Agent)**
 - Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, **Qwen / DeepSeek** MCP clients, etc.) to your Gemini Notebook (NotebookLM) over loopback (`127.0.0.1`) — **disabled by default**
-- 10 tools: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook`, and opt-in `delete_sources` (separate safety toggle, off by default)
+- 10 tools: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `ask_notebook`, plus opt-in `add_tab_pdf` and `delete_sources` (separate safety toggles, off by default)
 - 1-click setup from the **AI Agents / MCP** tab: `.mcpb` bundle for Claude Desktop, Cursor & VS Code deeplinks, copyable agent prompt, or `npx -y add-to-notebooklm-mcp` (zero runtime dependencies, multi-agent Hub-or-Join port sharing, E2E mutual `HMAC-SHA384` with 384-bit token)
 - See [`mcp-server/README.md`](mcp-server/README.md) for full MCP documentation
 
@@ -114,7 +114,7 @@ Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemin
 
 The extension sends requests from your browser directly to your own Google notebook, within the Google account you are signed in to. It has no servers of its own, requires no registration, and collects no analytics or telemetry.
 
-It needs access to notebook.google.com to manage your sources, to www.youtube.com to read video lists and comments when you run an import, and to accounts.google.com to list the Google accounts signed in to the browser. It reads your open tabs only to show them in the tab import list. Access to any other site is requested only at the moment you use "Grab all links from page" or "Load from RSS", and only for that one site. If you optionally enable the Local MCP Bridge, the extension connects strictly over loopback (`127.0.0.1`) to your local MCP server with strict `Origin` checking and mutual `HMAC-SHA384` authentication.
+It needs access to notebook.google.com to manage your sources, to www.youtube.com to read video lists and comments when you run an import, and to accounts.google.com to list the Google accounts signed in to the browser. It reads your open tabs only to show them in the tab import list. Access to any other site is requested as an optional permission only at the moment you use "Grab all links from page", "Load from RSS", or parse comments on non-www YouTube domains (`m.youtube.com` / `youtube.com`), and only for that one site. If you optionally enable the Local MCP Bridge, the extension connects strictly over loopback (`127.0.0.1`) to your local MCP server with strict `Origin` checking and mutual `HMAC-SHA384` authentication. Note that `HMAC-SHA384` provides end-to-end mutual authentication and message integrity (anti-tamper / anti-replay) over loopback `127.0.0.1`, but does not encrypt payloads against another local OS user sharing loopback on a multi-user machine.
 
 ## "Add as PDF" note
 
@@ -190,7 +190,7 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 
 **Опциональный локальный MCP-мост (любой десктопный AI-агент)**
 - Подключает **любого десктопного AI-агента с поддержкой MCP** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, клиенты **Qwen / DeepSeek** и др.) к вашим блокнотам Gemini Notebook (NotebookLM) по локальному `127.0.0.1` — **выключен по умолчанию**
-- 10 инструментов: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook` и `delete_sources` (под отдельным тумблером безопасности, выключенным по умолчанию)
+- 10 инструментов: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `ask_notebook`, а также опциональные `add_tab_pdf` и `delete_sources` (под отдельными тумблерами безопасности, выключенными по умолчанию)
 - Установка в 1 клик со вкладки **AI-агенты / MCP**: пакет `.mcpb` для Claude Desktop, deeplinks для Cursor и VS Code, кнопка «Скопировать промпт для агента» или `npx -y add-to-notebooklm-mcp` (ноль внешних зависимостей, режим Hub-or-Join для одновременной работы нескольких агентов, взаимная аутентификация `HMAC-SHA384` с 384-битным токеном)
 - Подробная документация MCP: [`mcp-server/README.md`](mcp-server/README.md)
 
@@ -249,7 +249,7 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 
 Расширение отправляет запросы из вашего браузера напрямую в ваш же Google-блокнот, в рамках Google-аккаунта, под которым вы вошли. У него нет собственных серверов, оно не требует регистрации и не собирает аналитику и телеметрию.
 
-Ему нужен доступ к notebook.google.com, чтобы управлять вашими источниками, к www.youtube.com, чтобы читать списки видео и комментарии при импорте, и к accounts.google.com, чтобы показать Google-аккаунты, вошедшие в браузер. Открытые вкладки расширение читает только для списка импорта вкладок. Доступ к любому другому сайту запрашивается только в момент использования «Собрать все ссылки со страницы» или «Загрузить из RSS» и только для этого одного сайта. При явном включении локального MCP-моста расширение подключается строго по `127.0.0.1` к локальному серверу со строгой проверкой `Origin` и взаимной аутентификацией `HMAC-SHA384`.
+Ему нужен доступ к notebook.google.com, чтобы управлять вашими источниками, к www.youtube.com, чтобы читать списки видео и комментарии при импорте, и к accounts.google.com, чтобы показать Google-аккаунты, вошедшие в браузер. Открытые вкладки расширение читает только для списка импорта вкладок. Доступ к любому другому сайту запрашивается как опциональное разрешение только в момент использования «Собрать все ссылки со страницы», «Загрузить из RSS» или парсинга комментариев на не-www доменах YouTube (`m.youtube.com` / `youtube.com`) — и только для этого одного сайта. При явном включении локального MCP-моста расширение подключается строго по `127.0.0.1` к локальному серверу со строгой проверкой `Origin` и взаимной аутентификацией `HMAC-SHA384`. Обратите внимание: `HMAC-SHA384` обеспечивает взаимную аутентификацию и целостность сообщений (защиту от подделки и повтора) на `127.0.0.1`, но не шифрует передаваемые данные от другого локального пользователя ОС на многопользовательской машине.
 
 ### О функции «Добавить как PDF»
 

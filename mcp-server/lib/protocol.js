@@ -132,10 +132,6 @@ const TOOL_DEFINITIONS = [
           type: 'string',
           description: 'Title for the new notebook'
         },
-        emoji: {
-          type: 'string',
-          description: 'Optional emoji icon for the notebook'
-        },
         requestId: {
           type: 'string',
           description: 'Optional idempotency key to prevent duplicate creation on retry'
@@ -245,7 +241,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'add_tab_pdf',
     description:
-      'Capture the currently active http(s) tab in the last-focused normal Chrome window as a PDF snapshot and upload it to a notebook.',
+      'Capture the currently active http(s) tab in the last-focused normal Chrome window as a PDF snapshot and upload it to a notebook. Disabled by default for safety — requires enabling "Allow agent to capture active tab as PDF" in Chrome extension settings.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -334,9 +330,6 @@ function validateToolParams(method, params) {
     case 'create_notebook':
       if (!isNonEmptyString(p.title)) {
         return { code: 'INVALID_PARAMS', message: 'title must be a non-empty string' };
-      }
-      if (p.emoji !== undefined && typeof p.emoji !== 'string') {
-        return { code: 'INVALID_PARAMS', message: 'emoji must be a string' };
       }
       return null;
 

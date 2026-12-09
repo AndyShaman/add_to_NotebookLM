@@ -128,15 +128,19 @@ function buildSelfContainedServerCjs() {
     ['./mcp-stdio.js', path.join(mcpServerDir, 'lib', 'mcp-stdio.js')]
   ];
 
-  const moduleEntries = libModules.map(([id, filePath]) => {
-    const source = fs.readFileSync(filePath, 'utf8').replace(/^#!.*\n/, '');
-    return `  ${JSON.stringify(id)}: function (module, exports, require) {\n${source}\n  }`;
-  });
+  const moduleEntries = [
+    `  '../package.json': function (module) {\n    module.exports = { version: ${JSON.stringify(pkg.version)} };\n  }`,
+    ...libModules.map(([id, filePath]) => {
+      const source = fs.readFileSync(filePath, 'utf8').replace(/^#!.*\n/, '');
+      return `  ${JSON.stringify(id)}: function (module, exports, require) {\n${source}\n  }`;
+    })
+  ];
 
   const binSource = fs
     .readFileSync(path.join(mcpServerDir, 'bin', 'add-to-notebooklm-mcp.js'), 'utf8')
     .replace(/^#!.*\n/, '')
-    .replace(/require\(['"]\.\.\/lib\/([^'"]+)['"]\)/g, "__require('./$1')");
+    .replace(/require\(['"]\.\.\/lib\/([^'"]+)['"]\)/g, "__require('./$1')")
+    .replace(/require\(['"]\.\.\/package\.json['"]\)/g, "__require('../package.json')");
 
   return [
     '#!/usr/bin/env node',
@@ -176,7 +180,7 @@ function buildMcpbManifest() {
     display_name: 'Add to NotebookLM (Gemini Notebook)',
     version: pkg.version,
     description:
-      'Connect desktop AI agents (Claude Desktop, Cursor, VS Code) to your Google NotebookLM (Gemini Notebook) notebooks via the local Chrome extension bridge.',
+      'Connect any desktop MCP AI agent (Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, Qwen/DeepSeek clients, etc.) to your Google NotebookLM (Gemini Notebook) notebooks via the local Chrome extension bridge.',
     author: {
       name: 'AndyShaman',
       url: 'https://github.com/AndyShaman/add_to_NotebookLM'

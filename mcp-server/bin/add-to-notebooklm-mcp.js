@@ -5,7 +5,7 @@ const ServerProtocol = require('../lib/protocol.js');
 const BridgeNode = require('../lib/bridge-node.js');
 const McpStdioServer = require('../lib/mcp-stdio.js');
 
-const VERSION = '1.4.0';
+const VERSION = require('../package.json').version;
 
 function main() {
   const args = process.argv.slice(2);
@@ -85,13 +85,14 @@ function main() {
     process.exit(0);
   }
 
+  // Start stdio server BEFORE registering stdin end/close shutdown listeners so
+  // McpStdioServer._onEnd flushes any trailing line without newline before drain() runs
+  stdio.start();
+
   process.on('SIGINT', () => shutdown({ drainFirst: false }));
   process.on('SIGTERM', () => shutdown({ drainFirst: false }));
   process.stdin.on('end', () => shutdown({ drainFirst: true }));
   process.stdin.on('close', () => shutdown({ drainFirst: true }));
-
-  // Start stdio server immediately so MCP initialize / tools/list respond without delay
-  stdio.start();
 
   bridge
     .start()

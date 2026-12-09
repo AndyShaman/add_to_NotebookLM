@@ -28,7 +28,12 @@
     "gemini-notebook",
     "claude-desktop",
     "cursor",
-    "vscode"
+    "vscode",
+    "codex",
+    "antigravity",
+    "windsurf",
+    "cherry-studio",
+    "ai-agents"
   ],
   "dependencies": {}
 }

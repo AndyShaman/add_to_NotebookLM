@@ -75,7 +75,7 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 | `get_source` | Read extracted text of a source (`maxChars` default: `100000`) |
 | `add_url_source` | Add 1–50 `http(s)` web or YouTube URLs to a notebook |
 | `add_text_source` | Add plain text / Markdown content as a source (up to 2 MB UTF-8) |
-| `add_tab_pdf` | Capture the currently active `http(s)` tab in Chrome as PDF and upload it (does not accept `tabId`) |
+| `add_tab_pdf` | Capture the currently active `http(s)` tab in Chrome as PDF and upload it (does not accept `tabId`) — **disabled by default**, requires enabling "Allow agent to capture active tab as PDF" in extension settings |
 | `ask_notebook` | Ask a question in a notebook chat and receive a grounded answer with citations |
 | `delete_sources` | Delete sources from a notebook — **disabled by default**, requires explicit toggle in extension settings |
 
@@ -84,7 +84,7 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 - **Loopback-only (`127.0.0.1`):** Never binds to external interfaces.
 - **Strict `Origin` validation:** `/extension` accepts only `Origin: chrome-extension://<NLM_EXTENSION_ID>`. `/peer` rejects any request carrying an `Origin` header.
 - **Hub-or-Join multi-agent sharing:** Multiple desktop clients share port `18423` seamlessly via a stateless local relay with automatic failover if the hub process exits.
-- **End-to-end mutual `HMAC-SHA384` authentication:** The raw 384-bit secret is never transmitted over any WebSocket frame or HTTP header. Every RPC frame is signed with a derived per-session key and protected by monotonic sequence numbers against replay attacks.
+- **End-to-end mutual `HMAC-SHA384` authentication:** The raw 384-bit secret is never transmitted over any WebSocket frame or HTTP header. Every RPC frame is signed with a derived per-session key and protected by monotonic sequence numbers against replay attacks. Note that `HMAC-SHA384` provides authentication and message integrity (anti-tamper / anti-replay) over loopback `127.0.0.1`, but does not encrypt WebSocket payloads against another local OS user sharing loopback on a multi-user machine.
 - **Instant token rotation:** Rotating the token in the extension immediately revokes old sessions without restarting running hubs.
 
 ## Building `.mcpb` locally
