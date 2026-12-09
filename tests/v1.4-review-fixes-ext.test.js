@@ -546,7 +546,8 @@ describe('v1.4 Round 1 review regression tests — extension', () => {
     assert.equal(typeof NotebookLMRPC.resolveAuthuserFromUrl, 'function');
     assert.equal(NotebookLMRPC.resolveAuthuserFromUrl('https://notebook.google.com/u/2/notebook/abc', 0), 2);
     assert.equal(NotebookLMRPC.resolveAuthuserFromUrl('https://notebook.google.com/notebook/abc?authuser=1', 0), 1);
-    assert.equal(NotebookLMRPC.resolveAuthuserFromUrl('https://notebook.google.com/notebook/abc', 3), 3);
+    assert.equal(NotebookLMRPC.resolveAuthuserFromUrl('https://notebook.google.com/notebook/abc', 3), 0);
+    assert.equal(NotebookLMRPC.resolveAuthuserFromUrl('https://example.com/page', 3), 3);
     assert.equal(NotebookLMRPC.resolveAuthuserFromUrl(null, 0), 0);
 
     const { sandbox } = loadBackgroundInVm({ storageSync: { selectedAccount: 0 } });
