@@ -35,9 +35,4 @@ dist/
 # Local development
 *.log
 *.local
-
-# Test files
-test/
-tests/
-__tests__/
 tg-post.md
