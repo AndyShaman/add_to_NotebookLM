@@ -676,7 +676,7 @@
     "description": "Card title for copyable agent prompt"
   },
   "mcp_promptDesc": {
-    "message": "Paste this 3-line instruction into Claude Code, Cursor, or another desktop agent. Tip: if you prefer not to paste your secret into a cloud chat log, use the button without the token and paste it locally.",
+    "message": "Works with ANY desktop MCP client — Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cline, Cherry Studio, Qwen / DeepSeek clients, and more. Paste this 3-line instruction into your agent (or use the token-free option to paste the secret locally).",
     "description": "Description for agent prompt card"
   },
   "mcp_copyPrompt": {
@@ -728,11 +728,11 @@
     "description": "VS Code 1-click install deeplink"
   },
   "mcp_cliTitle": {
-    "message": "CLI / Manual Configuration",
+    "message": "Any MCP Client / CLI (Codex, Antigravity, Windsurf, Cherry Studio, Qwen…)",
     "description": "Card title for CLI npx command"
   },
   "mcp_cliDesc": {
-    "message": "Run via npx (zero dependencies, Node.js 18+). Multiple desktop agents share the local port automatically.",
+    "message": "Standard MCP stdio server via npx (zero dependencies, Node.js 18+). Works with any MCP-compatible desktop AI agent — multiple agents share one local port automatically.",
     "description": "Description for npx CLI command"
   },
   "mcp_copyCli": {

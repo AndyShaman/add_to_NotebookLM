@@ -2,7 +2,7 @@
 
 Zero-dependency local MCP (Model Context Protocol) bridge server for the **Add to NotebookLM · Gemini Notebook** Chrome extension.
 
-Connect desktop AI agents (**Claude Desktop**, **Cursor**, **VS Code**, **Claude Code**, etc.) directly to your own Google NotebookLM (Gemini Notebook) notebooks over loopback (`127.0.0.1`) — with no third-party servers and no cloud credentials.
+Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, **Qwen / DeepSeek** desktop clients, and any other standard MCP stdio client) directly to your own Google NotebookLM (Gemini Notebook) notebooks over loopback (`127.0.0.1`) — with no third-party servers and no cloud credentials.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ Connect desktop AI agents (**Claude Desktop**, **Cursor**, **VS Code**, **Claude
 
 - **Claude Desktop (`.mcpb` bundle):** Download `add-to-notebooklm.mcpb` from [GitHub Releases](https://github.com/AndyShaman/add_to_NotebookLM/releases/latest/download/add-to-notebooklm.mcpb), double-click to install, and paste the copied token into **Bridge Token**.
 - **Cursor / VS Code:** Click the 1-click install link directly in the extension's **AI Agents / MCP** tab.
-- **Manual JSON config (macOS / Linux):**
+- **Any MCP client (Codex, Antigravity, Claude Code, Windsurf, Cline, Cherry Studio, Qwen/DeepSeek clients, etc.) — macOS / Linux:**
 
 ```json
 {

@@ -21,7 +21,7 @@
 
 Website: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemini Notebook (NotebookLM). It adds the current page in one click, snipes highlighted text via right-click, bulk-imports YouTube videos, Shorts, playlists, channels, comments, open tabs, page links and RSS feeds, exports chats to Markdown/PDF with citations, copies sources between notebooks and bulk-deletes selected sources, and includes an optional Local MCP Bridge for desktop AI agents (Claude Desktop, Cursor, VS Code, Claude Code). There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. Open source under the MIT license.
+Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemini Notebook (NotebookLM). It adds the current page in one click, snipes highlighted text via right-click, bulk-imports YouTube videos, Shorts, playlists, channels, comments, open tabs, page links and RSS feeds, exports chats to Markdown/PDF with citations, copies sources between notebooks and bulk-deletes selected sources, and includes an optional Local MCP Bridge for any desktop AI agent (Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, Qwen/DeepSeek clients, and any standard MCP client). There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. Open source under the MIT license.
 
 [Русская версия ниже](#русский)
 
@@ -53,8 +53,8 @@ Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemin
 - Grab every link from the current page
 - Import open browser tabs
 
-**Optional Local MCP Bridge (AI Agents)**
-- Connect desktop AI agents (**Claude Desktop**, **Cursor**, **VS Code**, **Claude Code**) to your Gemini Notebook (NotebookLM) over loopback (`127.0.0.1`) — **disabled by default**
+**Optional Local MCP Bridge (Any Desktop AI Agent)**
+- Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, **Qwen / DeepSeek** MCP clients, etc.) to your Gemini Notebook (NotebookLM) over loopback (`127.0.0.1`) — **disabled by default**
 - 10 tools: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook`, and opt-in `delete_sources` (separate safety toggle, off by default)
 - 1-click setup from the **AI Agents / MCP** tab: `.mcpb` bundle for Claude Desktop, Cursor & VS Code deeplinks, copyable agent prompt, or `npx -y add-to-notebooklm-mcp` (zero runtime dependencies, multi-agent Hub-or-Join port sharing, E2E mutual `HMAC-SHA384` with 384-bit token)
 - See [`mcp-server/README.md`](mcp-server/README.md) for full MCP documentation
@@ -127,7 +127,7 @@ PDF capture uses Chrome's debugger API to print the page you chose. While it cap
 
 ## Common tasks
 
-- **Connect Google NotebookLM (Gemini Notebook) to Claude Desktop, Cursor, VS Code, or Claude Code via MCP without extracting browser cookies:** enable the optional Local MCP Bridge in the extension's *AI Agents / MCP* tab, copy the 384-bit bridge token, and install the `.mcpb` bundle in Claude Desktop or click the 1-click Cursor / VS Code link (or run `npx -y add-to-notebooklm-mcp`). The bridge reuses your live signed-in Chrome session strictly over `127.0.0.1` with zero external servers.
+- **Connect Google NotebookLM (Gemini Notebook) to any desktop AI agent via MCP without extracting browser cookies:** works with Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, Qwen/DeepSeek clients, and any standard MCP client. Enable the optional Local MCP Bridge in the extension's *AI Agents / MCP* tab, copy the 384-bit bridge token, and install the `.mcpb` bundle in Claude Desktop, click the 1-click Cursor / VS Code link, or paste the standard `npx -y add-to-notebooklm-mcp` config/prompt into any MCP agent. The bridge reuses your live signed-in Chrome session strictly over `127.0.0.1` with zero external servers.
 - **Export a NotebookLM chat to Markdown or PDF with citations:** open any notebook on `notebook.google.com` and click *Export MD* or *Export PDF* in the chat toolbar to download clean Markdown or print-ready PDF with resolved source citations.
 - **Save a NotebookLM answer or full chat as a reusable source:** click *Save to Source* under any assistant answer (or *Save Chat* in the toolbar) and pick the current notebook or another notebook.
 - **Copy sources between NotebookLM notebooks:** select sources in the Sources panel and click *Copy* — web links, YouTube videos, and Google Drive files (Docs, Sheets, Slides) copy natively, while local PDFs copy as extracted text with a clear preview warning.
@@ -160,7 +160,7 @@ NotebookLM and Gemini are trademarks of Google LLC. This extension is an indepen
 
 Сайт: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расширение для Google Gemini Notebook (NotebookLM). Добавляйте веб-страницы, видео и Shorts YouTube, комментарии, выделенный текст и целые плейлисты в блокноты в один клик, экспортируйте чаты в Markdown/PDF с цитатами, копируйте источники между блокнотами и массово удаляйте выбранные, и подключайте десктопных AI-агентов (Claude Desktop, Cursor, VS Code, Claude Code) через локальный MCP-мост. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же блокнотом: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
+Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расширение для Google Gemini Notebook (NotebookLM). Добавляйте веб-страницы, видео и Shorts YouTube, комментарии, выделенный текст и целые плейлисты в блокноты в один клик, экспортируйте чаты в Markdown/PDF с цитатами, копируйте источники между блокнотами и массово удаляйте выбранные, и подключайте любых десктопных AI-агентов с поддержкой MCP (Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, клиенты Qwen/DeepSeek и другие) через локальный MCP-мост. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же блокнотом: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
 
 ### Возможности
 
@@ -188,8 +188,8 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 - Сбор всех ссылок с текущей страницы
 - Импорт открытых вкладок браузера
 
-**Опциональный локальный MCP-мост (AI-агенты)**
-- Подключает десктопных AI-агентов (**Claude Desktop**, **Cursor**, **VS Code**, **Claude Code**) к вашим блокнотам Gemini Notebook (NotebookLM) по локальному `127.0.0.1` — **выключен по умолчанию**
+**Опциональный локальный MCP-мост (любой десктопный AI-агент)**
+- Подключает **любого десктопного AI-агента с поддержкой MCP** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, клиенты **Qwen / DeepSeek** и др.) к вашим блокнотам Gemini Notebook (NotebookLM) по локальному `127.0.0.1` — **выключен по умолчанию**
 - 10 инструментов: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook` и `delete_sources` (под отдельным тумблером безопасности, выключенным по умолчанию)
 - Установка в 1 клик со вкладки **AI-агенты / MCP**: пакет `.mcpb` для Claude Desktop, deeplinks для Cursor и VS Code, кнопка «Скопировать промпт для агента» или `npx -y add-to-notebooklm-mcp` (ноль внешних зависимостей, режим Hub-or-Join для одновременной работы нескольких агентов, взаимная аутентификация `HMAC-SHA384` с 384-битным токеном)
 - Подробная документация MCP: [`mcp-server/README.md`](mcp-server/README.md)
@@ -262,7 +262,7 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 
 ### Типовые задачи
 
-- **Подключить Google NotebookLM (Gemini Notebook) к Claude Desktop, Cursor, VS Code или Claude Code по MCP без выгрузки cookies:** включите локальный MCP-мост на вкладке *AI-агенты / MCP*, скопируйте 384-битный токен и установите пакет `.mcpb` в Claude Desktop или нажмите кнопку установки в 1 клик для Cursor / VS Code (либо `npx -y add-to-notebooklm-mcp`). Мост использует вашу живую сессию Chrome строго по `127.0.0.1` без сторонних серверов.
+- **Подключить Google NotebookLM (Gemini Notebook) к любому десктопному AI-агенту по MCP без выгрузки cookies:** работает с Claude Desktop, Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, клиентами Qwen/DeepSeek и любым другим стандартным MCP-клиентом. Включите локальный MCP-мост на вкладке *AI-агенты / MCP*, скопируйте 384-битный токен и установите `.mcpb` в Claude Desktop, нажмите 1-клик кнопку для Cursor/VS Code или вставьте стандартный JSON-конфиг / промпт с `npx -y add-to-notebooklm-mcp` в вашего агента. Мост использует вашу живую сессию Chrome строго по `127.0.0.1` без сторонних серверов.
 - **Экспортировать чат NotebookLM в Markdown или PDF с цитатами:** откройте любой блокнот на `notebook.google.com` и нажмите *Экспорт MD* или *Экспорт PDF* в панели чата.
 - **Сохранить ответ или весь чат как источник:** нажмите *В источники* под нужным ответом (или *Чат → источник* в панели чата) и выберите текущий или другой блокнот.
 - **Перенести источники между блокнотами NotebookLM:** отметьте нужные источники в панели «Источники» и нажмите *Копировать* — веб-ссылки, YouTube и файлы Google Drive (Docs, Sheets, Slides) копируются нативно, локальные PDF — как извлечённый текст с предупреждением.
