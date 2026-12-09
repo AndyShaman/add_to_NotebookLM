@@ -435,7 +435,11 @@ describe('NotebookLMRPC', () => {
         isShorts: false,
         videoId: null
       });
-      assert.equal(NotebookLMRPC.detectYouTubePage('https://m.youtube.com/shorts/abc12345678'), null);
+      assert.deepEqual(NotebookLMRPC.detectYouTubePage('https://m.youtube.com/shorts/abc12345678'), {
+        type: 'video',
+        isShorts: true,
+        videoId: 'abc12345678'
+      });
       assert.equal(NotebookLMRPC.detectYouTubePage('https://example.com/shorts/abc12345678'), null);
     });
   });
