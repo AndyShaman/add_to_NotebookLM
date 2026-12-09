@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Add to NotebookLM: импорт YouTube и веба",
+    "message": "Add to NotebookLM · Gemini Notebook",
     "description": "Название расширения"
   },
   "extDescription": {
-    "message": "Бесплатно и без лимитов. Массовый импорт YouTube видео, плейлистов, комментариев и веб-страниц в NotebookLM. Без платной версии.",
+    "message": "Бесплатно и без лимитов. Импорт YouTube, Shorts, комментариев и веба в Gemini Notebook (NotebookLM). Экспорт чата, копирование.",
     "description": "Описание расширения"
   },
   "popup_currentPage": {
@@ -68,7 +68,7 @@
     "description": "Частичный результат: ноутбук создан, источник не добавлен"
   },
   "popup_loginRequired": {
-    "message": "Сначала войдите в NotebookLM",
+    "message": "Сначала войдите в Gemini Notebook (NotebookLM)",
     "description": "Сообщение о необходимости входа"
   },
   "popup_noNotebooks": {
@@ -136,7 +136,7 @@
     "description": "Заголовок страницы приложения"
   },
   "app_description": {
-    "message": "Ваш набор инструментов для работы с NotebookLM",
+    "message": "Ваш набор инструментов для работы с Gemini Notebook (NotebookLM)",
     "description": "Описание страницы приложения"
   },
   "bulk_title": {
@@ -144,7 +144,7 @@
     "description": "Заголовок страницы массового импорта"
   },
   "bulk_description": {
-    "message": "Импортируйте несколько ссылок в NotebookLM за раз",
+    "message": "Импортируйте несколько ссылок в Gemini Notebook (NotebookLM) за раз",
     "description": "Описание массового импорта"
   },
   "bulk_linksTab": {
@@ -224,7 +224,7 @@
     "description": "Метка выбора аккаунта"
   },
   "settings_accountHint": {
-    "message": "Выберите аккаунт Google для NotebookLM",
+    "message": "Выберите аккаунт Google для Gemini Notebook (NotebookLM)",
     "description": "Подсказка выбора аккаунта"
   },
   "settings_autoOpen": {
@@ -236,7 +236,7 @@
     "description": "Заголовок настроек YouTube"
   },
   "settings_youtubeHint": {
-    "message": "Для плейлистов и каналов YouTube используйте кнопки, которые появляются непосредственно на страницах YouTube. Расширение автоматически извлечёт URL-адреса видео с помощью InnerTube API YouTube.",
+    "message": "Откройте любое видео, Shorts, плейлист или канал YouTube и нажмите на иконку расширения, чтобы импортировать видео или комментарии.",
     "description": "Подсказка настроек YouTube"
   },
   "settings_about": {
@@ -244,11 +244,11 @@
     "description": "Заголовок раздела О расширении"
   },
   "settings_aboutText": {
-    "message": "Chrome-расширение для импорта YouTube видео, плейлистов, каналов, веб-страниц и комментариев в Google NotebookLM. Поддержка массового импорта и нескольких аккаунтов Google.",
+    "message": "Chrome-расширение для импорта YouTube видео, Shorts, плейлистов, каналов, веб-страниц, фрагментов текста и комментариев в Gemini Notebook (NotebookLM). Поддержка экспорта чата, копирования/удаления источников, синхронизации Drive и нескольких аккаунтов Google.",
     "description": "Текст о расширении"
   },
   "settings_openNotebookLM": {
-    "message": "Открыть NotebookLM",
+    "message": "Открыть Gemini Notebook (NotebookLM)",
     "description": "Кнопка открытия NotebookLM"
   },
   "settings_accountChanged": {
@@ -276,11 +276,11 @@
     "description": "Вкладки множественное число"
   },
   "settings_enableBulkDelete": {
-    "message": "Включить кнопку массового удаления в NotebookLM",
+    "message": "Включить кнопку массового удаления в Gemini Notebook (NotebookLM)",
     "description": "Настройка массового удаления"
   },
   "settings_bulkDeleteHint": {
-    "message": "Показывает кнопку удаления при выборе нескольких источников в NotebookLM",
+    "message": "Показывает кнопку удаления при выборе нескольких источников в Gemini Notebook (NotebookLM)",
     "description": "Подсказка настройки массового удаления"
   },
   "comments_parseComments": {
@@ -304,7 +304,7 @@
     "description": "Прогресс форматирования"
   },
   "comments_sending": {
-    "message": "Отправка в NotebookLM...",
+    "message": "Отправка в Gemini Notebook (NotebookLM)...",
     "description": "Отправка комментариев в NotebookLM"
   },
   "comments_commentsDisabled": {
@@ -388,11 +388,11 @@
     "description": "Ошибка захвата PDF"
   },
   "settings_enableSyncDrive": {
-    "message": "Включить кнопку синхронизации Drive в NotebookLM",
+    "message": "Включить кнопку синхронизации Drive в Gemini Notebook (NotebookLM)",
     "description": "Настройка синхронизации Drive"
   },
   "settings_syncDriveHint": {
-    "message": "Показывает кнопку синхронизации для обновления источников Google Документов и Таблиц в NotebookLM",
+    "message": "Показывает кнопку синхронизации для обновления источников Google Документов и Таблиц в Gemini Notebook (NotebookLM)",
     "description": "Подсказка настройки синхронизации Drive"
   },
   "about_trademark": {
@@ -408,7 +408,7 @@
     "description": "Заголовок блока возможностей"
   },
   "onboarding_feature1": {
-    "message": "Добавляйте любую страницу или видео с YouTube в Gemini Notebook (NotebookLM) в один клик.",
+    "message": "Добавляйте любую страницу, видео или Shorts с YouTube в Gemini Notebook (NotebookLM) в один клик.",
     "description": "Возможность: добавление в один клик"
   },
   "onboarding_feature2": {
@@ -416,12 +416,12 @@
     "description": "Возможность: массовый импорт"
   },
   "onboarding_feature3": {
-    "message": "Импорт комментариев с YouTube для анализа аудитории.",
-    "description": "Возможность: импорт комментариев"
+    "message": "Импорт комментариев YouTube и Shorts, экспорт чата в Markdown/PDF и сохранение ответов в источники.",
+    "description": "Возможность: импорт комментариев и экспорт чата"
   },
   "onboarding_feature4": {
-    "message": "Массовое удаление источников в блокноте.",
-    "description": "Возможность: массовое удаление"
+    "message": "Массовое копирование и удаление источников между блокнотами, синхронизация Google Drive.",
+    "description": "Возможность: массовое копирование, удаление и Drive sync"
   },
   "onboarding_quickStartTitle": {
     "message": "Быстрый старт",
@@ -508,5 +508,69 @@
   "review_later": {
     "message": "Не сейчас",
     "description": "Кнопка, скрывающая просьбу об отзыве"
+  },
+  "popup_searchNotebooks": {
+    "message": "Поиск блокнотов...",
+    "description": "Плейсхолдер поиска по списку блокнотов"
+  },
+  "popup_noMatchingNotebooks": {
+    "message": "Подходящих блокнотов нет",
+    "description": "Сообщение, если поиск по блокнотам ничего не нашёл"
+  },
+  "contextMenu_sendPage": {
+    "message": "📔 Отправить в Gemini Notebook (NotebookLM)",
+    "description": "Пункт контекстного меню для страницы или ссылки"
+  },
+  "contextMenu_snipeSelection": {
+    "message": "✂️ Сохранить выделение в Gemini Notebook (NotebookLM)",
+    "description": "Пункт контекстного меню Highlight & Snipe для выделенного текста"
+  },
+  "about_support": {
+    "message": "Поддержать проект",
+    "description": "Тихая добровольная ссылка на поддержку проекта в разделе О расширении"
+  },
+  "onboarding_support": {
+    "message": "Поддержать проект",
+    "description": "Тихая добровольная ссылка на поддержку проекта в онбординге"
+  },
+  "onboarding_featureSnipe": {
+    "message": "Highlight & Snipe: выделите текст на любой странице и отправьте его источником через контекстное меню.",
+    "description": "Возможность: Highlight & Snipe"
+  },
+  "snipe_pendingTitle": {
+    "message": "Выделенный фрагмент готов к импорту",
+    "description": "Заголовок карточки отложенного фрагмента Highlight & Snipe"
+  },
+  "snipe_importBtn": {
+    "message": "Сохранить фрагмент в выбранный блокнот",
+    "description": "Кнопка импорта отложенного фрагмента"
+  },
+  "export_previewTitle": {
+    "message": "Предпросмотр экспорта чата",
+    "description": "Заголовок панели предпросмотра экспорта"
+  },
+  "export_printPdf": {
+    "message": "Печать / Сохранить как PDF",
+    "description": "Кнопка печати в PDF"
+  },
+  "export_downloadMd": {
+    "message": "Скачать .md",
+    "description": "Кнопка скачивания Markdown"
+  },
+  "export_copyMd": {
+    "message": "Копировать Markdown",
+    "description": "Кнопка копирования Markdown"
+  },
+  "export_copied": {
+    "message": "Скопировано!",
+    "description": "Подтверждение копирования Markdown"
+  },
+  "export_notFound": {
+    "message": "Сессия экспорта не найдена или истекла.",
+    "description": "Ошибка при отсутствии данных экспорта"
+  },
+  "export_emptyChat": {
+    "message": "В чате нет сообщений для экспорта.",
+    "description": "Сообщение о пустом чате"
   }
 }

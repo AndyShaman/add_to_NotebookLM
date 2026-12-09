@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Add to NotebookLM: YouTube & Web Importer",
+    "message": "Add to NotebookLM · Gemini Notebook",
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "100% free, no limits. Bulk import YouTube videos, playlists, comments and web pages to NotebookLM. No premium tier, no account.",
+    "message": "Free, no limits. Import YouTube, Shorts, playlists, comments & web to Gemini Notebook (NotebookLM). Export chats, copy sources.",
     "description": "Extension description"
   },
   "popup_currentPage": {
@@ -68,7 +68,7 @@
     "description": "Partial result: notebook created but source not added"
   },
   "popup_loginRequired": {
-    "message": "Please login to NotebookLM first",
+    "message": "Please login to Gemini Notebook (NotebookLM) first",
     "description": "Login required message"
   },
   "popup_noNotebooks": {
@@ -136,7 +136,7 @@
     "description": "App page title"
   },
   "app_description": {
-    "message": "Your toolkit for working with NotebookLM",
+    "message": "Your toolkit for working with Gemini Notebook (NotebookLM)",
     "description": "App page description"
   },
   "bulk_title": {
@@ -144,7 +144,7 @@
     "description": "Bulk import page title"
   },
   "bulk_description": {
-    "message": "Import multiple links to NotebookLM at once",
+    "message": "Import multiple links to Gemini Notebook (NotebookLM) at once",
     "description": "Bulk import description"
   },
   "bulk_linksTab": {
@@ -224,7 +224,7 @@
     "description": "Account setting label"
   },
   "settings_accountHint": {
-    "message": "Select which Google account to use for NotebookLM",
+    "message": "Select which Google account to use for Gemini Notebook (NotebookLM)",
     "description": "Account setting hint"
   },
   "settings_autoOpen": {
@@ -236,7 +236,7 @@
     "description": "YouTube settings title"
   },
   "settings_youtubeHint": {
-    "message": "For YouTube playlists and channels, use the buttons that appear directly on YouTube pages. The extension will automatically extract video URLs using YouTube's InnerTube API.",
+    "message": "Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos or comments.",
     "description": "YouTube settings hint"
   },
   "settings_about": {
@@ -244,11 +244,11 @@
     "description": "About section title"
   },
   "settings_aboutText": {
-    "message": "Chrome extension for importing YouTube videos, playlists, channels, web pages and comments into Google NotebookLM. Supports bulk import and multiple Google accounts.",
+    "message": "Chrome extension for importing YouTube videos, Shorts, playlists, channels, web pages, text snippets and comments into Gemini Notebook (NotebookLM). Supports chat export, source copy/delete, Drive sync and multiple Google accounts.",
     "description": "About text"
   },
   "settings_openNotebookLM": {
-    "message": "Open NotebookLM",
+    "message": "Open Gemini Notebook (NotebookLM)",
     "description": "Open NotebookLM button"
   },
   "settings_accountChanged": {
@@ -276,11 +276,11 @@
     "description": "Tabs plural"
   },
   "settings_enableBulkDelete": {
-    "message": "Enable bulk delete button in NotebookLM",
+    "message": "Enable bulk delete button in Gemini Notebook (NotebookLM)",
     "description": "Bulk delete setting label"
   },
   "settings_bulkDeleteHint": {
-    "message": "Shows a delete button when you select multiple sources in NotebookLM",
+    "message": "Shows a delete button when you select multiple sources in Gemini Notebook (NotebookLM)",
     "description": "Bulk delete setting hint"
   },
   "comments_parseComments": {
@@ -304,7 +304,7 @@
     "description": "Formatting comments progress"
   },
   "comments_sending": {
-    "message": "Sending to NotebookLM...",
+    "message": "Sending to Gemini Notebook (NotebookLM)...",
     "description": "Sending comments to NotebookLM"
   },
   "comments_commentsDisabled": {
@@ -388,11 +388,11 @@
     "description": "PDF capture error"
   },
   "settings_enableSyncDrive": {
-    "message": "Enable Drive sync button in NotebookLM",
+    "message": "Enable Drive sync button in Gemini Notebook (NotebookLM)",
     "description": "Drive sync setting label"
   },
   "settings_syncDriveHint": {
-    "message": "Shows a sync button to refresh Google Docs and Sheets sources in NotebookLM",
+    "message": "Shows a sync button to refresh Google Docs and Sheets sources in Gemini Notebook (NotebookLM)",
     "description": "Drive sync setting hint"
   },
   "about_trademark": {
@@ -408,7 +408,7 @@
     "description": "Onboarding features section title"
   },
   "onboarding_feature1": {
-    "message": "Add any page or YouTube video to Gemini Notebook (NotebookLM) in one click.",
+    "message": "Add any page, YouTube video, or Shorts to Gemini Notebook (NotebookLM) in one click.",
     "description": "Onboarding feature: one-click add"
   },
   "onboarding_feature2": {
@@ -416,12 +416,12 @@
     "description": "Onboarding feature: bulk import"
   },
   "onboarding_feature3": {
-    "message": "Import YouTube comments for audience analysis.",
-    "description": "Onboarding feature: comments import"
+    "message": "Import YouTube & Shorts comments, export chats to Markdown/PDF, or save answers as sources.",
+    "description": "Onboarding feature: comments import and chat export"
   },
   "onboarding_feature4": {
-    "message": "Bulk delete sources in a notebook.",
-    "description": "Onboarding feature: bulk delete"
+    "message": "Bulk copy and delete sources across notebooks, plus Google Drive sync.",
+    "description": "Onboarding feature: bulk copy, delete and Drive sync"
   },
   "onboarding_quickStartTitle": {
     "message": "Quick start",
@@ -508,5 +508,69 @@
   "review_later": {
     "message": "Not now",
     "description": "Button that dismisses the review request"
+  },
+  "popup_searchNotebooks": {
+    "message": "Search notebooks...",
+    "description": "Notebook search input placeholder"
+  },
+  "popup_noMatchingNotebooks": {
+    "message": "No matching notebooks",
+    "description": "Shown when notebook search yields no results"
+  },
+  "contextMenu_sendPage": {
+    "message": "📔 Send to Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for page or link"
+  },
+  "contextMenu_snipeSelection": {
+    "message": "✂️ Save selection to Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for Highlight & Snipe text selection"
+  },
+  "about_support": {
+    "message": "Support project (optional)",
+    "description": "Voluntary support link in Settings About"
+  },
+  "onboarding_support": {
+    "message": "Support project (optional)",
+    "description": "Voluntary support link in onboarding"
+  },
+  "onboarding_featureSnipe": {
+    "message": "Highlight & Snipe: select text on any page and send it straight as a source via right-click menu.",
+    "description": "Onboarding feature: Highlight & Snipe"
+  },
+  "snipe_pendingTitle": {
+    "message": "Saved text snippet ready to import",
+    "description": "Title for pending Highlight & Snipe card in app"
+  },
+  "snipe_importBtn": {
+    "message": "Save snippet to selected notebook",
+    "description": "Button to import pending text snippet"
+  },
+  "export_previewTitle": {
+    "message": "Chat Export Preview",
+    "description": "Export preview toolbar heading"
+  },
+  "export_printPdf": {
+    "message": "Print / Save as PDF",
+    "description": "Print to PDF button in export preview"
+  },
+  "export_downloadMd": {
+    "message": "Download .md",
+    "description": "Download Markdown button in export preview"
+  },
+  "export_copyMd": {
+    "message": "Copy Markdown",
+    "description": "Copy Markdown button in export preview"
+  },
+  "export_copied": {
+    "message": "Copied!",
+    "description": "Confirmation after copying Markdown"
+  },
+  "export_notFound": {
+    "message": "Export session not found or expired.",
+    "description": "Message when export session ID is missing"
+  },
+  "export_emptyChat": {
+    "message": "No chat messages to export.",
+    "description": "Message when chat has no turns"
   }
 }

@@ -16,7 +16,8 @@
 document.addEventListener('DOMContentLoaded', init);
 
 // DOM elements
-let notebookSelect, addBtn, addPdfBtn, newNotebookBtn, bulkBtn, tabsBtn, grabLinksBtn;
+let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount;
+let addBtn, addPdfBtn, newNotebookBtn, bulkBtn, tabsBtn, grabLinksBtn;
 let accountSelect, statusDiv, currentUrlDiv, settingsBtn, openNotebookBtn;
 let newNotebookModal, newNotebookInput, modalCancel, modalCreate;
 let parseCommentsBtn, parseProgress, parseProgressText, cancelParseBtn;
@@ -25,7 +26,9 @@ let parseCommentsBtn, parseProgress, parseProgressText, cancelParseBtn;
 let currentTab = null;
 let notebooks = [];
 let accounts = [];
-let youtubePageType = null; // 'video', 'playlist', 'channel', or null
+let selectedAccountIndex = 0;
+let notebookPicker = null;
+let youtubePageType = null; // 'video', 'playlist', 'playlist_video', 'channel', or null
 let youtubeVideoUrls = []; // For playlists/channels
 
 async function init() {
@@ -36,6 +39,9 @@ async function init() {
 
   // Get DOM elements
   notebookSelect = document.getElementById('notebook-select');
+  notebookSearch = document.getElementById('notebook-search');
+  notebookSearchClear = document.getElementById('notebook-search-clear');
+  notebookSearchCount = document.getElementById('notebook-search-count');
   addBtn = document.getElementById('add-btn');
   addPdfBtn = document.getElementById('add-pdf-btn');
   newNotebookBtn = document.getElementById('new-notebook-btn');
@@ -72,6 +78,27 @@ async function init() {
   settingsBtn.addEventListener('click', openSettings);
   openNotebookBtn.addEventListener('click', handleOpenNotebook);
 
+  // Attach searchable notebook picker
+  if (window.NotebookPicker && notebookSearch) {
+    notebookPicker = NotebookPicker.attachSearchablePicker({
+      searchInput: notebookSearch,
+      clearBtn: notebookSearchClear,
+      selectEl: notebookSelect,
+      countHintEl: notebookSearchCount,
+      getNotebooks: () => notebooks,
+      formatOption: (nb) => `${nb.emoji} ${nb.name} (${nb.sources} ${t('common_sources', 'sources')})`,
+      emptyText: () => t('popup_noMatchingNotebooks', 'No matching notebooks'),
+      onSelect: () => {
+        const hasVal = Boolean(notebookSelect.value);
+        addBtn.disabled = !hasVal;
+        addPdfBtn.disabled = !hasVal;
+        if (youtubePageType === 'video' || youtubePageType === 'playlist_video') {
+          updateParseButtonState();
+        }
+      }
+    });
+  }
+
   // Load initial data
   await loadCurrentTab();
   await loadAccounts();
@@ -104,46 +131,36 @@ async function loadCurrentTab() {
   }
 }
 
-// Detect YouTube page type
+// Detect YouTube page type (including YouTube Shorts via NotebookLMRPC)
 function detectYouTubePageType(url) {
   youtubePageType = null;
   youtubeVideoUrls = [];
 
-  // Only www.youtube.com is covered by host_permissions — other subdomains
-  // (music, m) would fail on chrome.scripting.executeScript
-  if (!url.includes('www.youtube.com')) {
+  const detected = window.NotebookLMRPC ? NotebookLMRPC.detectYouTubePage(url) : null;
+  if (!detected) {
     return;
   }
 
-  // Check for playlist context first (even when watching a video from playlist)
-  const urlObj = new URL(url);
-  const hasPlaylistParam = urlObj.searchParams.has('list');
+  youtubePageType = detected.type;
 
-  if (url.includes('/playlist')) {
-    // Dedicated playlist page
-    youtubePageType = 'playlist';
+  if (detected.type === 'playlist') {
     const playlistText = t('popup_addPlaylist', 'Add Playlist to Notebook');
     addBtn.textContent = '';
     addBtn.append('📋 ', playlistText);
     const playlistLabel = t('popup_playlist', 'Playlist');
     currentUrlDiv.textContent = `📋 ${playlistLabel}: ${currentTab.title.replace(' - YouTube', '')}`;
-  } else if (url.includes('/watch') && hasPlaylistParam) {
-    // Watching a video from a playlist
-    youtubePageType = 'playlist_video';
+  } else if (detected.type === 'playlist_video') {
     const addAllText = t('popup_addAllPlaylist', 'Add All Playlist Videos');
     addBtn.textContent = '';
     addBtn.append('📋 ', addAllText);
     const videoFromPlaylist = t('popup_videoFromPlaylist', 'Video from Playlist');
     const clickToAdd = t('popup_clickToAddAll', 'Click to add all videos');
     currentUrlDiv.textContent = `📋 ${videoFromPlaylist} - ${clickToAdd}`;
-  } else if (url.includes('/watch')) {
-    // Single video
-    youtubePageType = 'video';
+  } else if (detected.type === 'video') {
     const addVideoText = t('popup_addVideo', 'Add Video to Notebook');
     addBtn.textContent = '';
     addBtn.append('➕ ', addVideoText);
-  } else if (url.includes('/@') || url.includes('/channel/') || url.includes('/c/')) {
-    youtubePageType = 'channel';
+  } else if (detected.type === 'channel') {
     const addChannelText = t('popup_addChannelVideos', 'Add Channel Videos to Notebook');
     addBtn.textContent = '';
     addBtn.append('📺 ', addChannelText);
@@ -151,7 +168,7 @@ function detectYouTubePageType(url) {
     currentUrlDiv.textContent = `📺 ${channelLabel}: ${currentTab.title.replace(' - YouTube', '')}`;
   }
 
-  // Show parse comments button for video pages
+  // Show parse comments button for video & Shorts pages
   if (youtubePageType === 'video' || youtubePageType === 'playlist_video') {
     updateParseButtonState();
   }
@@ -162,7 +179,7 @@ function detectYouTubePageType(url) {
 // point at a different account now — the email is the source of truth.
 async function resolveSelectedAccount(accountList) {
   const storage = await chrome.storage.sync.get(['selectedAccount', 'selectedAccountEmail']);
-  const savedIndex = storage.selectedAccount || 0;
+  const savedIndex = storage.selectedAccount ?? 0;
   const savedEmail = storage.selectedAccountEmail;
 
   if (accountList.length === 0) return savedIndex;
@@ -198,6 +215,7 @@ async function loadAccounts() {
 
     // Get saved account
     const selectedAccount = await resolveSelectedAccount(accounts);
+    selectedAccountIndex = selectedAccount;
 
     // Populate account selector
     accountSelect.textContent = '';
@@ -263,6 +281,10 @@ async function loadNotebooks() {
       notebookSelect.appendChild(emptyOption);
       addBtn.disabled = true;
       addPdfBtn.disabled = true;
+    } else if (notebookPicker) {
+      notebookPicker.refresh(lastNotebook);
+      addBtn.disabled = !notebookSelect.value;
+      addPdfBtn.disabled = !notebookSelect.value;
     } else {
       const sourcesText = t('common_sources', 'sources');
       notebooks.forEach(nb => {
@@ -520,9 +542,14 @@ function extractYouTubeUrls(pageType) {
   return [...new Set(urls)].slice(0, 50);
 }
 
+function buildNotebookUrl(notebookId) {
+  const base = `https://notebook.google.com/notebook/${notebookId}`;
+  return selectedAccountIndex > 0 ? `${base}?authuser=${selectedAccountIndex}` : base;
+}
+
 // Show success message with action buttons
 function showSuccessWithActions(notebook, videoCount = null, commentCount = null, videoTitle = null, totalComments = 0) {
-  const notebookUrl = `https://notebook.google.com/notebook/${notebook.id}`;
+  const notebookUrl = buildNotebookUrl(notebook.id);
   const addedToText = t('popup_addedTo', 'Added to');
   const openNotebookText = t('popup_openNotebook', 'Open Notebook');
 
@@ -664,6 +691,7 @@ async function handleCreateNotebook() {
     hideNewNotebookModal();
 
     // Reload notebooks
+    if (notebookPicker) notebookPicker.clear();
     await loadNotebooks();
 
     // Select new notebook
@@ -692,7 +720,8 @@ async function handleCreateNotebook() {
 
 // Handle account change
 async function handleAccountChange() {
-  const account = parseInt(accountSelect.value);
+  const account = parseInt(accountSelect.value, 10) || 0;
+  selectedAccountIndex = account;
   // Store the email alongside the index so a shifted index can be repaired later
   const selected = accounts.find(acc => acc.index === account);
   await chrome.storage.sync.set({
@@ -725,8 +754,7 @@ async function handleNotebookChange() {
 function handleOpenNotebook() {
   const notebookId = notebookSelect.value;
   if (notebookId) {
-    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
-    chrome.tabs.create({ url: notebookUrl });
+    chrome.tabs.create({ url: buildNotebookUrl(notebookId) });
   }
 }
 

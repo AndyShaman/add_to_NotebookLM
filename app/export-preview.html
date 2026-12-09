@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Export Chat — Gemini Notebook (NotebookLM)</title>
+  <style>
+    :root {
+      --bar-bg: #f5f7fa;
+      --bar-border: #e5e7eb;
+      --bar-text: #1d1d1f;
+      --btn-bg: #ffffff;
+      --btn-border: #d1d5db;
+      --btn-text: #1d1d1f;
+      --btn-hover: #f3f4f6;
+      --accent: #007AFF;
+      --accent-hover: #0056CC;
+      --page-bg: #eef2f6;
+    }
+
+    [data-theme="dark"] {
+      --bar-bg: #1c1c1e;
+      --bar-border: rgba(255, 255, 255, 0.12);
+      --bar-text: #f5f5f7;
+      --btn-bg: #2c2c2e;
+      --btn-border: rgba(255, 255, 255, 0.16);
+      --btn-text: #f5f5f7;
+      --btn-hover: #3a3a3c;
+      --page-bg: #141416;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--page-bg);
+      color: #1d1d1f;
+      line-height: 1.6;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: var(--bar-bg);
+      border-bottom: 1px solid var(--bar-border);
+      color: var(--bar-text);
+      flex-wrap: wrap;
+    }
+
+    .toolbar-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .toolbar-title img {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 999px;
+      border: 1px solid var(--btn-border);
+      background: var(--btn-bg);
+      color: var(--btn-text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--btn-hover);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .paper-wrap {
+      padding: 28px 16px 48px;
+    }
+
+    .paper {
+      max-width: 840px;
+      margin: 0 auto;
+      background: #ffffff;
+      color: #1d1d1f;
+      border-radius: 14px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+      padding: 36px 40px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 16px;
+      color: #6b7280;
+      font-size: 15px;
+    }
+
+    /* Document styles matching formatChatToPrintableHtml */
+    .doc header {
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 16px;
+      margin-bottom: 24px;
+    }
+    .doc header h1 {
+      margin: 0 0 6px 0;
+      font-size: 26px;
+      line-height: 1.25;
+      color: #1d1d1f;
+    }
+    .doc .meta {
+      font-size: 13px;
+      color: #6b7280;
+    }
+    .doc .sources-section {
+      background: #f8fafc;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 24px;
+    }
+    .doc .sources-section h2 {
+      margin: 0 0 8px 0;
+      font-size: 15px;
+      color: #374151;
+    }
+    .doc .sources-section ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+    .doc .turn {
+      margin-bottom: 22px;
+      padding: 16px 18px;
+      border-radius: 10px;
+      border: 1px solid #e5e7eb;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .doc .turn-user {
+      background: #f3f6fb;
+      border-color: #dbeafe;
+    }
+    .doc .turn-assistant {
+      background: #ffffff;
+    }
+    .doc .turn-role {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #4b5563;
+      margin-bottom: 8px;
+    }
+    .doc .turn-body h1,
+    .doc .turn-body h2,
+    .doc .turn-body h3,
+    .doc .turn-body h4 {
+      margin: 14px 0 8px 0;
+      line-height: 1.3;
+      color: #111827;
+    }
+    .doc .turn-body p {
+      margin: 0 0 10px 0;
+    }
+    .doc .turn-body p:last-child {
+      margin-bottom: 0;
+    }
+    .doc .turn-body ul,
+    .doc .turn-body ol {
+      margin: 8px 0 12px 0;
+      padding-left: 22px;
+    }
+    .doc .turn-body blockquote {
+      margin: 10px 0;
+      padding: 8px 14px;
+      border-left: 3px solid #93c5fd;
+      background: #f8fafc;
+      color: #374151;
+    }
+    .doc .turn-body code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      background: #f3f4f6;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+    .doc .turn-body pre {
+      background: #f3f4f6;
+      padding: 12px 14px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+    .doc .turn-body pre code {
+      background: transparent;
+      padding: 0;
+    }
+    .doc .citation-badge {
+      font-size: 0.78em;
+      color: #1d4ed8;
+      font-weight: 600;
+    }
+    .doc .citations-block {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px dashed #d1d5db;
+      font-size: 13px;
+      color: #374151;
+    }
+    .doc .citations-title {
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .doc .citations-list {
+      margin: 0;
+      padding-left: 18px;
+    }
+    .doc .citations-list li {
+      margin-bottom: 4px;
+    }
+    .doc a {
+      color: #1d4ed8;
+      text-decoration: underline;
+    }
+
+    @media (max-width: 640px) {
+      .paper {
+        padding: 20px 18px;
+      }
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .paper-wrap {
+        padding: 0;
+      }
+      .paper {
+        max-width: none;
+        box-shadow: none;
+        border-radius: 0;
+        padding: 0;
+      }
+      .doc .turn {
+        break-inside: avoid;
+      }
+      .doc a {
+        color: #1d1d1f;
+        text-decoration: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div class="toolbar-title">
+      <img src="../icons/icon32.png" alt="Add to NotebookLM">
+      <span id="toolbar-heading" data-i18n="export_previewTitle">Chat Export Preview</span>
+    </div>
+    <div class="toolbar-actions">
+      <button id="print-btn" class="btn btn-primary" disabled>
+        <span>🖨️</span> <span data-i18n="export_printPdf">Print / Save as PDF</span>
+      </button>
+      <button id="download-md-btn" class="btn" disabled>
+        <span>⬇️</span> <span data-i18n="export_downloadMd">Download .md</span>
+      </button>
+      <button id="copy-md-btn" class="btn" disabled>
+        <span>📋</span> <span data-i18n="export_copyMd">Copy Markdown</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="paper-wrap">
+    <div id="preview-content" class="paper">
+      <div class="empty-state" data-i18n="popup_loading">Loading...</div>
+    </div>
+  </div>
+
+  <script src="../lib/i18n.js"></script>
+  <script src="../lib/notebooklm-export.js"></script>
+  <script src="export-preview.js"></script>
+</body>
+</html>

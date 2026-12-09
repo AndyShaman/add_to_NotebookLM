@@ -1,7 +1,7 @@
 // Background Service Worker for Add to NotebookLM
 // Handles API calls and message passing between content scripts and popup
 
-importScripts('lib/youtube-comments-api.js', 'lib/comments-to-md.js');
+importScripts('lib/youtube-comments-api.js', 'lib/comments-to-md.js', 'lib/notebooklm-rpc.js', 'lib/notebooklm-export.js');
 
 // ============================================
 // Utilities
@@ -60,8 +60,9 @@ const NotebookLMAPI = {
         throw new Error('Not authorized. Please login to NotebookLM first.');
       }
 
-      this.tokens = { bl, at, authuser };
-      return this.tokens;
+      const tokens = { bl, at, authuser };
+      this.tokens = tokens;
+      return tokens;
     } catch (error) {
       console.error('getTokens error:', error);
       throw new Error('Please login to NotebookLM first');
@@ -76,8 +77,8 @@ const NotebookLMAPI = {
   },
 
   // List all notebooks
-  async listNotebooks() {
-    const response = await this.rpc('wXbhsf', [null, 1, null, [2]]);
+  async listNotebooks(tokens = null) {
+    const response = await this.rpc('wXbhsf', [null, 1, null, [2]], '/', tokens);
     return this.parseNotebookList(response);
   },
 
@@ -115,8 +116,8 @@ const NotebookLMAPI = {
   },
 
   // Create a new notebook
-  async createNotebook(title, emoji = '📔') {
-    const response = await this.rpc('CCqFvf', [title]);
+  async createNotebook(title, emoji = '📔', tokens = null) {
+    const response = await this.rpc('CCqFvf', [title], '/', tokens);
 
     // Extract notebook ID from response
     const uuidMatch = response.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/);
@@ -128,12 +129,12 @@ const NotebookLMAPI = {
   },
 
   // Add a single source to notebook
-  async addSource(notebookId, url) {
-    return this.addSources(notebookId, [url]);
+  async addSource(notebookId, url, tokens = null) {
+    return this.addSources(notebookId, [url], tokens);
   },
 
   // Add multiple sources to notebook
-  async addSources(notebookId, urls) {
+  async addSources(notebookId, urls, tokens = null) {
     const sources = urls.map(url => {
       // YouTube URLs need special format
       if (url.includes('youtube.com') || url.includes('youtu.be')) {
@@ -143,20 +144,32 @@ const NotebookLMAPI = {
       return [null, null, [url]];
     });
 
-    const response = await this.rpc('izAoDd', [sources, notebookId], `/notebook/${notebookId}`);
+    const response = await this.rpc('izAoDd', [sources, notebookId], `/notebook/${notebookId}`, tokens);
     return response;
   },
 
   // Add text content as source
-  async addTextSource(notebookId, text, title = 'Imported content') {
+  async addTextSource(notebookId, text, title = 'Imported content', tokens = null) {
     const source = [[null, [title, text], null, null, null, null, null, null]];
-    const response = await this.rpc('izAoDd', [source, notebookId, [2], null, null], `/notebook/${notebookId}`);
+    const response = await this.rpc('izAoDd', [source, notebookId, [2], null, null], `/notebook/${notebookId}`, tokens);
     return response;
   },
 
+  // Add a Google Drive source natively via izAoDd
+  async addDriveSource(notebookId, driveDocId, mimeType, title, tokens = null) {
+    const params = NotebookLMRPC.buildDriveAddRpcParams(notebookId, driveDocId, mimeType, title);
+    return await this.rpc('izAoDd', params, `/notebook/${notebookId}`, tokens);
+  },
+
+  // Read extracted text content of an existing source via hizoJc
+  async getSourceContent(notebookId, sourceId, tokens = null) {
+    const response = await this.rpc('hizoJc', [[sourceId], [2], [2]], `/notebook/${notebookId}`, tokens);
+    return NotebookLMRPC.extractSourceTextFromHizoJc(response);
+  },
+
   // Register a PDF source in the notebook (step 1 of PDF upload)
-  async registerPdfSource(notebookId, filename) {
-    const response = await this.rpc('o4cbdc', [[[filename]], notebookId, [2], [1,null,null,null,null,null,null,null,null,null,[1]]], `/notebook/${notebookId}`);
+  async registerPdfSource(notebookId, filename, tokens = null) {
+    const response = await this.rpc('o4cbdc', [[[filename]], notebookId, [2], [1,null,null,null,null,null,null,null,null,null,[1]]], `/notebook/${notebookId}`, tokens);
     const uuidMatch = response.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/);
     if (!uuidMatch) {
       throw new Error('Failed to register PDF source');
@@ -165,8 +178,9 @@ const NotebookLMAPI = {
   },
 
   // Get a resumable upload URL from SCOTTY (step 2 of PDF upload)
-  async getUploadUrl(notebookId, filename, sourceId, byteLength) {
-    const authuser = this.tokens.authuser || 0;
+  async getUploadUrl(notebookId, filename, sourceId, byteLength, tokens = null) {
+    const activeTokens = tokens || this.tokens || { authuser: 0 };
+    const authuser = activeTokens.authuser || 0;
     const url = `https://notebook.google.com/upload/_/?authuser=${authuser}`;
     const body = JSON.stringify({
       PROJECT_ID: notebookId,
@@ -217,24 +231,25 @@ const NotebookLMAPI = {
   },
 
   // Full PDF upload orchestrator: register → get URL → upload bytes
-  async addPdfSource(notebookId, pdfBase64, filename) {
+  async addPdfSource(notebookId, pdfBase64, filename, tokens = null) {
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
     const binaryStr = atob(pdfBase64);
     const bytes = new Uint8Array(binaryStr.length);
     for (let i = 0; i < binaryStr.length; i++) {
       bytes[i] = binaryStr.charCodeAt(i);
     }
 
-    const sourceId = await this.registerPdfSource(notebookId, filename);
-    const uploadUrl = await this.getUploadUrl(notebookId, filename, sourceId, bytes.byteLength);
+    const sourceId = await this.registerPdfSource(notebookId, filename, activeTokens);
+    const uploadUrl = await this.getUploadUrl(notebookId, filename, sourceId, bytes.byteLength, activeTokens);
     await this.uploadPdfBytes(uploadUrl, bytes);
     return { sourceId };
   },
 
   // Check notebook status (sources loading)
-  async getNotebookStatus(notebookId) {
+  async getNotebookStatus(notebookId, tokens = null) {
     let response;
     try {
-      response = await this.rpc('rLM1Ne', [notebookId, null, [2]], `/notebook/${notebookId}`);
+      response = await this.rpc('rLM1Ne', [notebookId, null, [2]], `/notebook/${notebookId}`, tokens);
     } catch (e) {
       // Polling only: a failed status call means "not ready yet", not a failed add
       return false;
@@ -244,9 +259,9 @@ const NotebookLMAPI = {
   },
 
   // Wait for sources to be added
-  async waitForSources(notebookId, maxAttempts = 30) {
+  async waitForSources(notebookId, maxAttempts = 30, tokens = null) {
     for (let i = 0; i < maxAttempts; i++) {
-      const ready = await this.getNotebookStatus(notebookId);
+      const ready = await this.getNotebookStatus(notebookId, tokens);
       if (ready) return true;
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
@@ -254,27 +269,25 @@ const NotebookLMAPI = {
   },
 
   // Execute RPC call to NotebookLM
-  async rpc(rpcId, params, sourcePath = '/') {
-    if (!this.tokens) {
-      await this.getTokens();
-    }
+  async rpc(rpcId, params, sourcePath = '/', tokens = null) {
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
 
     const url = new URL(`${this.BASE_URL}/_/LabsTailwindUi/data/batchexecute`);
     const reqId = Math.floor(Math.random() * 900000 + 100000).toString();
 
     url.searchParams.set('rpcids', rpcId);
     url.searchParams.set('source-path', sourcePath);
-    url.searchParams.set('bl', this.tokens.bl);
+    url.searchParams.set('bl', activeTokens.bl);
     url.searchParams.set('_reqid', reqId);
     url.searchParams.set('rt', 'c');
 
-    if (this.tokens.authuser > 0) {
-      url.searchParams.set('authuser', this.tokens.authuser);
+    if (activeTokens.authuser > 0) {
+      url.searchParams.set('authuser', activeTokens.authuser);
     }
 
     const body = new URLSearchParams({
       'f.req': JSON.stringify([[[rpcId, JSON.stringify(params), null, 'generic']]]),
-      'at': this.tokens.at
+      'at': activeTokens.at
     });
 
     const response = await fetchWithTimeout(url.toString(), {
@@ -402,78 +415,21 @@ const NotebookLMAPI = {
   },
 
   // Get notebook details with sources list
-  async getNotebook(notebookId) {
-    const response = await this.rpc('rLM1Ne', [notebookId, null, [2], null, 0], `/notebook/${notebookId}`);
+  async getNotebook(notebookId, tokens = null) {
+    const response = await this.rpc('rLM1Ne', [notebookId, null, [2], null, 0], `/notebook/${notebookId}`, tokens);
     return this.parseNotebookDetails(response);
   },
 
   // Parse notebook details from RPC response
   parseNotebookDetails(responseText) {
-    try {
-      const lines = responseText.split('\n');
-      const dataLine = lines.find(line => line.includes('wrb.fr'));
-      if (!dataLine) return { sources: [] };
-
-      const parsed = JSON.parse(dataLine);
-      const innerData = JSON.parse(parsed[0][2]);
-
-      if (!innerData || !innerData[0]) return { sources: [] };
-
-      // Structure: innerData[0] = [title, [sources...], notebookId, ...]
-      const notebookData = innerData[0];
-      const sourcesArray = Array.isArray(notebookData[1]) ? notebookData[1] : [];
-
-      const typeNames = {
-        1: 'google_docs',
-        2: 'google_other',
-        3: 'pdf',
-        4: 'pasted_text',
-        5: 'web_page',
-        8: 'generated_text',
-        9: 'youtube',
-        11: 'uploaded_file',
-        13: 'image',
-        14: 'word_doc'
-      };
-
-      const sources = sourcesArray
-        .filter(source => source && Array.isArray(source[0]) && source[0][0])
-        .map(source => {
-          // Source structure: [[sourceId], title, [metadata...], [null, 2]]
-          const sourceId = source[0][0];
-          const title = source[1] || 'Untitled';
-          const metadata = Array.isArray(source[2]) ? source[2] : [];
-          const sourceType = metadata[4] || 0;
-          const driveDocId = Array.isArray(metadata[0]) ? metadata[0][0] : null;
-          const url = Array.isArray(metadata[7]) ? metadata[7][0] : null;
-
-          return {
-            id: sourceId,
-            title: title,
-            type: typeNames[sourceType] || 'unknown',
-            typeCode: sourceType,
-            url: url,
-            driveDocId: driveDocId,
-            canSync: driveDocId != null && (sourceType === 1 || sourceType === 2)
-          };
-        });
-
-      return {
-        id: notebookData[2] || null,
-        title: notebookData[0] || '',
-        sources
-      };
-    } catch (error) {
-      console.error('parseNotebookDetails error:', error);
-      return { sources: [] };
-    }
+    return NotebookLMRPC.parseNotebookDetails(responseText);
   },
 
   // Check if a Drive source is fresh (up-to-date with Google Drive)
   // Returns: true = fresh, false = stale, null = not a Drive source
-  async checkSourceFreshness(sourceId, notebookId) {
+  async checkSourceFreshness(sourceId, notebookId, tokens = null) {
     try {
-      const response = await this.rpc('yR9Yof', [null, [sourceId], [2]], `/notebook/${notebookId}`);
+      const response = await this.rpc('yR9Yof', [null, [sourceId], [2]], `/notebook/${notebookId}`, tokens);
       const lines = response.split('\n');
       const dataLine = lines.find(line => line.includes('wrb.fr'));
       if (!dataLine) return null;
@@ -489,26 +445,27 @@ const NotebookLMAPI = {
   },
 
   // Sync a Drive source with latest content from Google Drive
-  async syncDriveSource(sourceId, notebookId) {
-    const response = await this.rpc('FLmJqe', [null, [sourceId], [2]], `/notebook/${notebookId}`);
+  async syncDriveSource(sourceId, notebookId, tokens = null) {
+    const response = await this.rpc('FLmJqe', [null, [sourceId], [2]], `/notebook/${notebookId}`, tokens);
     return response;
   },
 
   // Delete a single source from notebook
-  async deleteSource(notebookId, sourceId) {
+  async deleteSource(notebookId, sourceId, tokens = null) {
     // Note: notebook_id is passed via source_path, NOT in params!
     // Payload structure: [[[source_id]]] (triple-nested)
-    const response = await this.rpc('tGMBJ', [[[sourceId]]], `/notebook/${notebookId}`);
+    const response = await this.rpc('tGMBJ', [[[sourceId]]], `/notebook/${notebookId}`, tokens);
     return response;
   },
 
   // Delete multiple sources from notebook (batch operation)
   // API supports max ~20 sources per request, so we chunk into batches
-  async deleteSources(notebookId, sourceIds) {
+  async deleteSources(notebookId, sourceIds, tokens = null) {
     if (sourceIds.length === 0) {
       return { success: true, deletedCount: 0, failedCount: 0 };
     }
 
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
     const BATCH_SIZE = 20;
     let deletedCount = 0;
     let failedCount = 0;
@@ -521,7 +478,7 @@ const NotebookLMAPI = {
       // Batch delete: payload format is [[[id1], [id2], [id3]...]]
       const batchPayload = [batch.map(id => [id])];
       try {
-        await this.rpc('tGMBJ', batchPayload, `/notebook/${notebookId}`);
+        await this.rpc('tGMBJ', batchPayload, `/notebook/${notebookId}`, activeTokens);
         deletedCount += batch.length;
       } catch (e) {
         console.error('deleteSources batch failed:', e);
@@ -530,28 +487,213 @@ const NotebookLMAPI = {
     }
 
     return { success: failedCount === 0, deletedCount, failedCount };
+  },
+
+  // Copy selected sources from one notebook to another
+  async copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const notebook = await this.getNotebook(sourceNotebookId, activeTokens);
+    const idSet = new Set(Array.isArray(sourceIds) ? sourceIds : []);
+    const selected = (notebook.sources || []).filter(s => idSet.has(s.id));
+    const plan = NotebookLMRPC.buildCopySourcePlan(selected);
+
+    let copied = 0;
+    let copiedAsText = 0;
+    const skipped = [];
+    const errors = [];
+
+    // 1. Batch copy URL & YouTube sources
+    const urlItems = plan.items.filter(item => item.strategy === 'url' || item.strategy === 'youtube');
+    const URL_BATCH_SIZE = 20;
+    for (let i = 0; i < urlItems.length; i += URL_BATCH_SIZE) {
+      const batch = urlItems.slice(i, i + URL_BATCH_SIZE);
+      const urls = batch.map(item => item.source.url);
+      try {
+        await this.addSources(targetNotebookId, urls, activeTokens);
+        copied += batch.length;
+      } catch (e) {
+        errors.push({ ids: batch.map(b => b.source.id), message: e.message });
+      }
+    }
+
+    // 2. Native Drive copies
+    for (const item of plan.items.filter(i => i.strategy === 'drive')) {
+      const src = item.source;
+      try {
+        await this.addDriveSource(
+          targetNotebookId,
+          src.driveDocId,
+          src.driveMimeType || 'application/vnd.google-apps.document',
+          src.title,
+          activeTokens
+        );
+        copied++;
+      } catch (e) {
+        errors.push({ id: src.id, title: src.title, message: e.message });
+      }
+    }
+
+    // 3. Text & PDF/uploaded_file text-fallback copies
+    for (const item of plan.items.filter(i => i.strategy === 'text' || i.strategy === 'text_fallback')) {
+      const src = item.source;
+      try {
+        const content = await this.getSourceContent(sourceNotebookId, src.id, activeTokens);
+        if (content && content.text && content.text.trim()) {
+          await this.addTextSource(
+            targetNotebookId,
+            content.text,
+            src.title || content.title || 'Copied source',
+            activeTokens
+          );
+          copied++;
+          if (item.strategy === 'text_fallback') {
+            copiedAsText++;
+          }
+        } else {
+          skipped.push({ id: src.id, title: src.title, reason: 'empty_content' });
+        }
+      } catch (e) {
+        errors.push({ id: src.id, title: src.title, message: e.message });
+      }
+    }
+
+    // 4. Unsupported sources
+    for (const item of plan.items.filter(i => i.strategy === 'unsupported')) {
+      skipped.push({
+        id: item.source.id,
+        title: item.source.title,
+        type: item.source.type,
+        reason: 'unsupported'
+      });
+    }
+
+    return {
+      success: errors.length === 0,
+      copied,
+      copiedAsText,
+      skipped,
+      errors
+    };
+  },
+
+  // List chat conversations in a notebook (hPTbtc)
+  async listConversations(notebookId, tokens = null) {
+    const response = await this.rpc('hPTbtc', [[], null, notebookId, 20], `/notebook/${notebookId}`, tokens);
+    return NotebookLMRPC.parseConversationList(response);
+  },
+
+  // Fetch full chat history with sources & resolved citations
+  async getChatHistory(notebookId, tokens = null) {
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const notebook = await this.getNotebook(notebookId, activeTokens);
+    const sources = notebook.sources || [];
+    const sourcesById = Object.fromEntries(sources.map(s => [s.id, s]));
+
+    const conversations = await this.listConversations(notebookId, activeTokens);
+    if (!conversations || conversations.length === 0) {
+      return {
+        title: notebook.title || '',
+        notebookId,
+        sources,
+        conversationId: null,
+        turns: []
+      };
+    }
+
+    const sorted = [...conversations].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const latestConvId = sorted[0].id;
+    const histResponse = await this.rpc(
+      'khqZz',
+      [[], null, null, latestConvId, 100],
+      `/notebook/${notebookId}`,
+      activeTokens
+    );
+    const turns = NotebookLMRPC.parseConversationHistory(histResponse, sourcesById);
+
+    return {
+      title: notebook.title || '',
+      notebookId,
+      sources,
+      conversationId: latestConvId,
+      turns
+    };
+  },
+
+  // Ask a question to the notebook via GenerateFreeFormStreamed
+  async askNotebook(notebookId, question, { sourceIds = null, conversationId = null, history = null, tokens = null } = {}) {
+    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const notebook = await this.getNotebook(notebookId, activeTokens);
+    const sources = notebook.sources || [];
+    const sourcesById = Object.fromEntries(sources.map(s => [s.id, s]));
+    const idsToUse = Array.isArray(sourceIds) && sourceIds.length > 0
+      ? sourceIds
+      : sources.map(s => s.id);
+
+    const params = NotebookLMRPC.buildAskRequest(
+      notebookId,
+      idsToUse,
+      question,
+      conversationId,
+      history
+    );
+
+    const url = new URL(
+      `${this.BASE_URL}/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed`
+    );
+    const reqId = Math.floor(Math.random() * 900000 + 100000).toString();
+    url.searchParams.set('bl', activeTokens.bl);
+    url.searchParams.set('_reqid', reqId);
+    url.searchParams.set('rt', 'c');
+    if (activeTokens.authuser > 0) {
+      url.searchParams.set('authuser', activeTokens.authuser);
+    }
+
+    const body = new URLSearchParams({
+      'f.req': JSON.stringify([null, JSON.stringify(params)]),
+      'at': activeTokens.at
+    });
+
+    const response = await fetchWithTimeout(url.toString(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      credentials: 'include',
+      body: body.toString()
+    }, 60000);
+
+    if (!response.ok) {
+      throw new Error(`Ask request failed: ${response.status}`);
+    }
+
+    const text = await response.text();
+    return NotebookLMRPC.parseAskStreamResponse(text, sourcesById);
   }
 };
 
 // Generate PDF from a tab using Chrome Debugger API
 async function generatePdf(tabId) {
+  let attached = false;
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
+    attached = true;
     const result = await chrome.debugger.sendCommand({ tabId }, 'Page.printToPDF', {
       printBackground: true,
       preferCSSPageSize: true
     });
     return result.data; // base64 encoded PDF
   } finally {
-    await chrome.debugger.detach({ tabId }).catch(() => {});
+    if (attached) {
+      await chrome.debugger.detach({ tabId }).catch(() => {});
+    }
   }
 }
 
 // Add page as PDF to notebook
-async function addAsPdf(notebookId, tabId, title) {
+async function addAsPdf(notebookId, tabId, title, tokens = null) {
   const filename = (title || 'page').replace(/[^a-zA-Z0-9а-яА-ЯёЁ _\-\.]/g, '').substring(0, 100) + '.pdf';
   const pdfBase64 = await generatePdf(tabId);
-  await NotebookLMAPI.addPdfSource(notebookId, pdfBase64, filename);
+  await NotebookLMAPI.addPdfSource(notebookId, pdfBase64, filename, tokens);
   return { success: true };
 }
 
@@ -623,11 +765,29 @@ chrome.runtime.onInstalled.addListener((details) => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'send-to-notebooklm',
-      title: '📔 Send to NotebookLM',
+      title: chrome.i18n.getMessage('contextMenu_sendPage') || '📔 Send to Gemini Notebook (NotebookLM)',
       contexts: ['page', 'link']
+    });
+    chrome.contextMenus.create({
+      id: 'snipe-selection-to-notebooklm',
+      title: chrome.i18n.getMessage('contextMenu_snipeSelection') || '✂️ Save selection to Gemini Notebook (NotebookLM)',
+      contexts: ['selection']
     });
   });
 });
+
+// Flash a temporary badge on the extension action icon
+function flashActionBadge(text, color = '#34C759', durationMs = 3000) {
+  try {
+    chrome.action.setBadgeText({ text });
+    chrome.action.setBadgeBackgroundColor({ color });
+    setTimeout(() => {
+      chrome.action.setBadgeText({ text: '' });
+    }, durationMs);
+  } catch (e) {
+    // Ignore badge errors
+  }
+}
 
 // Handle messages from popup and content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -646,18 +806,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 async function handleMessage(request, sender) {
   const { cmd, ...params } = request;
 
-  // Get selected account from storage
-  // Support both storage key formats
+  // Get selected account from storage without clobbering explicit 0
   const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-  currentAuthuser = storage.selectedAccount || storage.selected_account || 0;
+  const authuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
+  currentAuthuser = authuser;
 
   // Commands that don't require tokens
-  const noTokenCommands = ['list-accounts', 'ping', 'get-current-tab', 'get-all-tabs', 'get-parse-status', 'cancel-parse'];
+  const noTokenCommands = [
+    'list-accounts',
+    'ping',
+    'get-current-tab',
+    'get-all-tabs',
+    'get-parse-status',
+    'cancel-parse',
+    'open-export-preview'
+  ];
 
-  // Ensure we have tokens for API calls
+  // Ensure we have per-call immutable tokens snapshot for API calls
+  let tokens = null;
   if (!noTokenCommands.includes(cmd)) {
     try {
-      await NotebookLMAPI.getTokens(currentAuthuser);
+      tokens = await NotebookLMAPI.getTokens(authuser);
     } catch (error) {
       return { error: 'Please login to NotebookLM first', err: 'Please authorize NotebookLM to continue' };
     }
@@ -671,23 +840,23 @@ async function handleMessage(request, sender) {
       return await listAccounts();
 
     case 'list-notebooks':
-      return await listNotebooks();
+      return await listNotebooks(tokens);
 
     // Legacy command support
     case 'list-notebooklm':
-      return await listNotebooksLegacy();
+      return await listNotebooksLegacy(tokens);
 
     case 'create-notebook':
-      return await createNotebook(params.title, params.emoji);
+      return await createNotebook(params.title, params.emoji, tokens);
 
     case 'add-source':
-      return await addSource(params.notebookId, params.url);
+      return await addSource(params.notebookId, params.url, tokens);
 
     case 'add-sources':
-      return await addSources(params.notebookId, params.urls);
+      return await addSources(params.notebookId, params.urls, tokens);
 
     case 'add-text-source':
-      return await addTextSource(params.notebookId, params.text, params.title);
+      return await addTextSource(params.notebookId, params.text, params.title, tokens);
 
     case 'get-current-tab':
       return await getCurrentTab();
@@ -696,25 +865,51 @@ async function handleMessage(request, sender) {
       return await getAllTabs();
 
     case 'save-to-notebook':
-      return await saveToNotebook(params);
+      return await saveToNotebook(params, tokens);
 
     case 'save-to-notebooklm':
-      return await saveToNotebookLMOriginal(params.title, params.urls, params.currentURL, params.notebookID);
+      return await saveToNotebookLMOriginal(params.title, params.urls, params.currentURL, params.notebookID, tokens);
 
     case 'get-notebook':
-      return await getNotebook(params.notebookId);
+      return await getNotebook(params.notebookId, tokens);
 
     case 'get-sources':
-      return await getSources(params.notebookId);
+      return await getSources(params.notebookId, tokens);
 
     case 'delete-source':
-      return await deleteSource(params.notebookId, params.sourceId);
+      return await deleteSource(params.notebookId, params.sourceId, tokens);
 
     case 'sync-drive-sources':
-      return await syncDriveSources(params.notebookId);
+      return await syncDriveSources(params.notebookId, tokens);
 
     case 'delete-sources':
-      return await deleteSources(params.notebookId, params.sourceIds);
+      return await deleteSources(params.notebookId, params.sourceIds, tokens);
+
+    case 'get-chat-history':
+      return await getChatHistory(params.notebookId, tokens);
+
+    case 'open-export-preview':
+      return await openExportPreview(params);
+
+    case 'save-chat-as-source':
+      return await addTextSource(params.targetNotebookId, params.text, params.title, tokens);
+
+    case 'copy-sources':
+      return await copySources(params.sourceNotebookId, params.targetNotebookId, params.sourceIds, tokens);
+
+    case 'get-copy-plan':
+      return await getCopyPlan(params.sourceNotebookId, params.sourceIds, tokens);
+
+    case 'get-source-content':
+      return await getSourceContent(params.notebookId, params.sourceId, tokens);
+
+    case 'ask-notebook':
+      return await askNotebook(params.notebookId, params.question, {
+        sourceIds: params.sourceIds,
+        conversationId: params.conversationId,
+        history: params.history,
+        tokens
+      });
 
     case 'get-parse-status': {
       // Fresh in-memory state + a mirror marked active = the worker died mid-job
@@ -763,7 +958,7 @@ async function handleMessage(request, sender) {
 
     case 'add-as-pdf':
       try {
-        return await addAsPdf(params.notebookId, params.tabId, params.title);
+        return await addAsPdf(params.notebookId, params.tabId, params.title, tokens);
       } catch (error) {
         return { error: error.message };
       }
@@ -793,9 +988,9 @@ async function listAccounts() {
 }
 
 // List notebooks
-async function listNotebooks() {
+async function listNotebooks(tokens = null) {
   try {
-    const notebooks = await NotebookLMAPI.listNotebooks();
+    const notebooks = await NotebookLMAPI.listNotebooks(tokens);
     return { notebooks };
   } catch (error) {
     return { error: error.message, notebooks: [] };
@@ -803,9 +998,9 @@ async function listNotebooks() {
 }
 
 // List notebooks in legacy format
-async function listNotebooksLegacy() {
+async function listNotebooksLegacy(tokens = null) {
   try {
-    const notebooks = await NotebookLMAPI.listNotebooks();
+    const notebooks = await NotebookLMAPI.listNotebooks(tokens);
     return { list: notebooks };
   } catch (error) {
     return { err: error.message, list: [] };
@@ -813,9 +1008,9 @@ async function listNotebooksLegacy() {
 }
 
 // Create new notebook
-async function createNotebook(title, emoji = '📔') {
+async function createNotebook(title, emoji = '📔', tokens = null) {
   try {
-    const notebook = await NotebookLMAPI.createNotebook(title, emoji);
+    const notebook = await NotebookLMAPI.createNotebook(title, emoji, tokens);
     return { notebook };
   } catch (error) {
     return { error: error.message };
@@ -823,9 +1018,9 @@ async function createNotebook(title, emoji = '📔') {
 }
 
 // Add single source
-async function addSource(notebookId, url) {
+async function addSource(notebookId, url, tokens = null) {
   try {
-    await NotebookLMAPI.addSource(notebookId, url);
+    await NotebookLMAPI.addSource(notebookId, url, tokens);
     return { success: true };
   } catch (error) {
     return { error: error.message };
@@ -833,16 +1028,17 @@ async function addSource(notebookId, url) {
 }
 
 // Add multiple sources
-async function addSources(notebookId, urls) {
+async function addSources(notebookId, urls, tokens = null) {
   try {
-    await NotebookLMAPI.addSources(notebookId, urls);
+    await NotebookLMAPI.addSources(notebookId, urls, tokens);
 
     // Wait for sources to be processed
-    await NotebookLMAPI.waitForSources(notebookId);
+    await NotebookLMAPI.waitForSources(notebookId, 30, tokens);
 
+    const authuser = tokens ? tokens.authuser : currentAuthuser;
     return {
       success: true,
-      notebookUrl: NotebookLMAPI.getNotebookUrl(notebookId, currentAuthuser)
+      notebookUrl: NotebookLMAPI.getNotebookUrl(notebookId, authuser)
     };
   } catch (error) {
     return { error: error.message };
@@ -850,9 +1046,9 @@ async function addSources(notebookId, urls) {
 }
 
 // Add text content as source
-async function addTextSource(notebookId, text, title) {
+async function addTextSource(notebookId, text, title, tokens = null) {
   try {
-    await NotebookLMAPI.addTextSource(notebookId, text, title);
+    await NotebookLMAPI.addTextSource(notebookId, text, title, tokens);
     return { success: true };
   } catch (error) {
     return { error: error.message };
@@ -860,9 +1056,9 @@ async function addTextSource(notebookId, text, title) {
 }
 
 // Get notebook details with sources
-async function getNotebook(notebookId) {
+async function getNotebook(notebookId, tokens = null) {
   try {
-    const notebook = await NotebookLMAPI.getNotebook(notebookId);
+    const notebook = await NotebookLMAPI.getNotebook(notebookId, tokens);
     return { notebook };
   } catch (error) {
     return { error: error.message };
@@ -870,9 +1066,9 @@ async function getNotebook(notebookId) {
 }
 
 // Get sources list for a notebook
-async function getSources(notebookId) {
+async function getSources(notebookId, tokens = null) {
   try {
-    const notebook = await NotebookLMAPI.getNotebook(notebookId);
+    const notebook = await NotebookLMAPI.getNotebook(notebookId, tokens);
     return { sources: notebook.sources || [] };
   } catch (error) {
     return { error: error.message, sources: [] };
@@ -880,9 +1076,9 @@ async function getSources(notebookId) {
 }
 
 // Delete single source
-async function deleteSource(notebookId, sourceId) {
+async function deleteSource(notebookId, sourceId, tokens = null) {
   try {
-    await NotebookLMAPI.deleteSource(notebookId, sourceId);
+    await NotebookLMAPI.deleteSource(notebookId, sourceId, tokens);
     return { success: true };
   } catch (error) {
     return { error: error.message };
@@ -890,9 +1086,9 @@ async function deleteSource(notebookId, sourceId) {
 }
 
 // Delete multiple sources (batch)
-async function deleteSources(notebookId, sourceIds) {
+async function deleteSources(notebookId, sourceIds, tokens = null) {
   try {
-    const result = await NotebookLMAPI.deleteSources(notebookId, sourceIds);
+    const result = await NotebookLMAPI.deleteSources(notebookId, sourceIds, tokens);
     const response = {
       success: result.success,
       successCount: result.deletedCount,
@@ -909,9 +1105,9 @@ async function deleteSources(notebookId, sourceIds) {
 }
 
 // Sync all Drive sources in a notebook
-async function syncDriveSources(notebookId) {
+async function syncDriveSources(notebookId, tokens = null) {
   try {
-    const notebook = await NotebookLMAPI.getNotebook(notebookId);
+    const notebook = await NotebookLMAPI.getNotebook(notebookId, tokens);
     const sources = notebook.sources || [];
     if (sources.length === 0) return { error: 'No sources found' };
 
@@ -920,13 +1116,13 @@ async function syncDriveSources(notebookId) {
     for (const source of sources) {
       try {
         // Check freshness via RPC — returns null for non-Drive sources
-        const isFresh = await NotebookLMAPI.checkSourceFreshness(source.id, notebookId);
+        const isFresh = await NotebookLMAPI.checkSourceFreshness(source.id, notebookId, tokens);
         if (isFresh === null) {
           results.skipped++;
         } else if (isFresh === true) {
           results.fresh++;
         } else {
-          await NotebookLMAPI.syncDriveSource(source.id, notebookId);
+          await NotebookLMAPI.syncDriveSource(source.id, notebookId, tokens);
           results.synced++;
         }
       } catch (e) {
@@ -936,6 +1132,93 @@ async function syncDriveSources(notebookId) {
     }
 
     return { success: true, results };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Copy selected sources between notebooks
+async function copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
+  try {
+    return await NotebookLMAPI.copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens);
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Preview copy plan for selected sources (shows PDF text-fallback warning before copying)
+async function getCopyPlan(sourceNotebookId, sourceIds, tokens = null) {
+  try {
+    const notebook = await NotebookLMAPI.getNotebook(sourceNotebookId, tokens);
+    const idSet = new Set(Array.isArray(sourceIds) ? sourceIds : []);
+    const selected = (notebook.sources || []).filter(s => idSet.has(s.id));
+    const plan = NotebookLMRPC.buildCopySourcePlan(selected);
+    const nativeCount = plan.items.filter(
+      i => i.strategy === 'url' || i.strategy === 'youtube' || i.strategy === 'drive'
+    ).length;
+    const textCount = plan.items.filter(i => i.strategy === 'text').length;
+    return {
+      total: plan.items.length,
+      nativeCount,
+      textCount,
+      textFallbackCount: plan.textFallbackCount,
+      unsupportedCount: plan.unsupportedCount
+    };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Get extracted text of a single source
+async function getSourceContent(notebookId, sourceId, tokens = null) {
+  try {
+    const content = await NotebookLMAPI.getSourceContent(notebookId, sourceId, tokens);
+    return { content };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Get full chat history with sources & citations
+async function getChatHistory(notebookId, tokens = null) {
+  try {
+    const history = await NotebookLMAPI.getChatHistory(notebookId, tokens);
+    return history;
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Ask notebook a question via GenerateFreeFormStreamed
+async function askNotebook(notebookId, question, options = {}) {
+  try {
+    const answer = await NotebookLMAPI.askNotebook(notebookId, question, options);
+    return { answer };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+// Store export payload in storage.session and open standalone preview/print page
+async function openExportPreview(params) {
+  try {
+    const id = `export_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const mode = params.mode || 'preview';
+    const payload = {
+      title: params.title || '',
+      notebookId: params.notebookId || '',
+      exportedAt: params.exportedAt || new Date().toISOString(),
+      sources: Array.isArray(params.sources) ? params.sources : [],
+      turns: Array.isArray(params.turns) ? params.turns : [],
+      lang: params.lang || 'en',
+      mode
+    };
+    await chrome.storage.session.set({ [id]: payload });
+    const url = chrome.runtime.getURL(
+      `app/export-preview.html?id=${encodeURIComponent(id)}&mode=${encodeURIComponent(mode)}`
+    );
+    await chrome.tabs.create({ url });
+    return { success: true, id };
   } catch (error) {
     return { error: error.message };
   }
@@ -979,36 +1262,37 @@ async function getAllTabs() {
 }
 
 // Save URL(s) to notebook (main workflow)
-async function saveToNotebook({ title, urls, notebookId, createNew }) {
+async function saveToNotebook({ title, urls, notebookId, createNew }, tokens = null) {
   try {
     let targetNotebookId = notebookId;
 
     // Create new notebook if requested
     if (createNew || !notebookId) {
       const emoji = urls.some(url => url.includes('youtube.com')) ? '📺' : '📔';
-      const result = await NotebookLMAPI.createNotebook(title || 'Imported content', emoji);
+      const result = await NotebookLMAPI.createNotebook(title || 'Imported content', emoji, tokens);
       targetNotebookId = result.id;
     }
 
     // Add sources
-    await NotebookLMAPI.addSources(targetNotebookId, urls);
+    await NotebookLMAPI.addSources(targetNotebookId, urls, tokens);
 
     // Wait for sources to be processed
-    await NotebookLMAPI.waitForSources(targetNotebookId);
+    await NotebookLMAPI.waitForSources(targetNotebookId, 30, tokens);
 
     // Get settings
     const settings = await chrome.storage.sync.get(['autoOpenNotebook']);
+    const authuser = tokens ? tokens.authuser : currentAuthuser;
 
     // Open notebook if setting enabled
     if (settings.autoOpenNotebook) {
-      const notebookUrl = NotebookLMAPI.getNotebookUrl(targetNotebookId, currentAuthuser);
+      const notebookUrl = NotebookLMAPI.getNotebookUrl(targetNotebookId, authuser);
       chrome.tabs.create({ url: notebookUrl });
     }
 
     return {
       success: true,
       notebookId: targetNotebookId,
-      notebookUrl: NotebookLMAPI.getNotebookUrl(targetNotebookId, currentAuthuser)
+      notebookUrl: NotebookLMAPI.getNotebookUrl(targetNotebookId, authuser)
     };
   } catch (error) {
     return { error: error.message };
@@ -1016,7 +1300,7 @@ async function saveToNotebook({ title, urls, notebookId, createNew }) {
 }
 
 // Save to NotebookLM (legacy format)
-async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID) {
+async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID, tokens = null) {
   try {
     // Set progress indicator in local storage
     if (currentURL) {
@@ -1027,7 +1311,7 @@ async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID) {
 
     // Create new notebook if no ID provided
     if (!notebookID) {
-      const result = await NotebookLMAPI.createNotebook(title || 'YouTube Videos', '📺');
+      const result = await NotebookLMAPI.createNotebook(title || 'YouTube Videos', '📺', tokens);
       targetNotebookId = result.id;
     }
 
@@ -1037,10 +1321,10 @@ async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID) {
     }
 
     // Add sources
-    await NotebookLMAPI.addSources(targetNotebookId, urls);
+    await NotebookLMAPI.addSources(targetNotebookId, urls, tokens);
 
     // Wait for sources to be processed
-    await NotebookLMAPI.waitForSources(targetNotebookId);
+    await NotebookLMAPI.waitForSources(targetNotebookId, 30, tokens);
 
     // Clear progress indicators
     if (currentURL) {
@@ -1048,7 +1332,8 @@ async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID) {
     }
 
     // Build authuser param for URL
-    const authParam = currentAuthuser > 0 ? `?authuser=${currentAuthuser}` : '';
+    const authuser = tokens ? tokens.authuser : currentAuthuser;
+    const authParam = authuser > 0 ? `?authuser=${authuser}` : '';
 
     return {
       url: `https://notebook.google.com/notebook/${targetNotebookId}${authParam}`
@@ -1128,10 +1413,12 @@ async function doParseComments(notebookId, videoId, tabId) {
     parseState.progress.phase = 'sending';
     await persistParseState();
     // Refresh tokens before sending (parsing may have taken minutes)
-    await NotebookLMAPI.getTokens(currentAuthuser);
+    const acctStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    const authuser = NotebookLMRPC.resolveSelectedAccountIndex(acctStorage);
+    const sendTokens = await NotebookLMAPI.getTokens(authuser);
     for (let i = 0; i < parts.length; i++) {
       if (cancelToken.cancelled) return;
-      await NotebookLMAPI.addTextSource(notebookId, parts[i].text, parts[i].title);
+      await NotebookLMAPI.addTextSource(notebookId, parts[i].text, parts[i].title, sendTokens);
     }
 
     // Done
@@ -1161,11 +1448,61 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     // Store the URL and open bulk import page
     await chrome.storage.local.set({
       pendingUrl: url,
-      pendingTitle: tab.title
+      pendingTitle: tab?.title || ''
     });
 
     chrome.tabs.create({
       url: chrome.runtime.getURL(`app/app.html?url=${encodeURIComponent(url)}`)
+    });
+    return;
+  }
+
+  if (info.menuItemId === 'snipe-selection-to-notebooklm') {
+    const syncStorage = await chrome.storage.sync.get([
+      'lastNotebook',
+      'selectedAccount',
+      'selected_account',
+      'language'
+    ]);
+    const lang = syncStorage.language || (chrome.i18n.getUILanguage ? chrome.i18n.getUILanguage() : 'en');
+    const pageUrl = info.pageUrl || tab?.url || '';
+    const pageTitle = tab?.title || '';
+
+    const snipe = NotebookLMExport.formatSnipeToMarkdown({
+      selectionText: info.selectionText,
+      pageTitle,
+      pageUrl,
+      savedAt: new Date().toISOString(),
+      lang
+    });
+    if (!snipe) return;
+
+    const lastNotebook = syncStorage.lastNotebook;
+    const authuser = NotebookLMRPC.resolveSelectedAccountIndex(syncStorage);
+
+    if (lastNotebook) {
+      try {
+        const tokens = await NotebookLMAPI.getTokens(authuser);
+        await NotebookLMAPI.addTextSource(lastNotebook, snipe.text, snipe.title, tokens);
+        flashActionBadge('✓', '#34C759', 3000);
+        return;
+      } catch (error) {
+        console.error('Highlight & Snipe direct send failed, falling back to app page:', error);
+      }
+    }
+
+    // Fallback: preserve snippet in storage.local and open app page so user can pick a notebook
+    await chrome.storage.local.set({
+      pendingSnipe: {
+        title: snipe.title,
+        text: snipe.text,
+        pageUrl,
+        pageTitle
+      }
+    });
+    flashActionBadge('!', '#FF9500', 3000);
+    chrome.tabs.create({
+      url: chrome.runtime.getURL('app/app.html')
     });
   }
 });

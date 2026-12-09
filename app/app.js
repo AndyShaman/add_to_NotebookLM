@@ -3,14 +3,15 @@
 document.addEventListener('DOMContentLoaded', init);
 
 // DOM elements
-let notebookSelect, newNotebookBtn;
+let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount, newNotebookBtn;
+let pendingSnipeCard, pendingSnipeTitle, pendingSnipePreview, importSnipeBtn, dismissSnipeBtn;
 let linksPanel, tabsPanel, settingsPanel;
 let linksInput, linkCount, importLinksBtn;
 let rssUrlInput, rssFetchBtn;
 let tabsContainer, tabsCount, importTabsBtn, selectAllTabs;
 let progressContainer, progressFill, progressText;
 let statusDiv;
-let settingsAccountSelect, settingsLanguageSelect, autoOpenNotebook, enableBulkDelete;
+let settingsAccountSelect, settingsLanguageSelect, autoOpenNotebook, enableBulkDelete, enableSyncDrive;
 let commentsModeSelect, commentsLimitSelect, commentsLimitGroup, commentsIncludeReplies;
 let themeToggle;
 
@@ -20,6 +21,8 @@ let accounts = [];
 let allTabs = [];
 let selectedTabs = new Set();
 let currentTab = 'links';
+let notebookPicker = null;
+let pendingSnipe = null;
 
 async function init() {
   // Initialize theme first (before any rendering)
@@ -32,7 +35,15 @@ async function init() {
 
   // Get DOM elements
   notebookSelect = document.getElementById('notebook-select');
+  notebookSearch = document.getElementById('notebook-search');
+  notebookSearchClear = document.getElementById('notebook-search-clear');
+  notebookSearchCount = document.getElementById('notebook-search-count');
   newNotebookBtn = document.getElementById('new-notebook-btn');
+  pendingSnipeCard = document.getElementById('pending-snipe-card');
+  pendingSnipeTitle = document.getElementById('pending-snipe-title');
+  pendingSnipePreview = document.getElementById('pending-snipe-preview');
+  importSnipeBtn = document.getElementById('import-snipe-btn');
+  dismissSnipeBtn = document.getElementById('dismiss-snipe-btn');
   linksPanel = document.getElementById('links-panel');
   tabsPanel = document.getElementById('tabs-panel');
   settingsPanel = document.getElementById('settings-panel');
@@ -53,6 +64,7 @@ async function init() {
   settingsLanguageSelect = document.getElementById('settings-language-select');
   autoOpenNotebook = document.getElementById('auto-open-notebook');
   enableBulkDelete = document.getElementById('enable-bulk-delete');
+  enableSyncDrive = document.getElementById('enable-sync-drive');
   commentsModeSelect = document.getElementById('comments-mode');
   commentsLimitSelect = document.getElementById('comments-limit');
   commentsLimitGroup = document.getElementById('comments-limit-group');
@@ -85,6 +97,40 @@ async function init() {
   if (enableBulkDelete) {
     enableBulkDelete.addEventListener('change', handleBulkDeleteChange);
   }
+  if (enableSyncDrive) {
+    enableSyncDrive.addEventListener('change', handleSyncDriveChange);
+  }
+  if (importSnipeBtn) {
+    importSnipeBtn.addEventListener('click', handleImportPendingSnipe);
+  }
+  if (dismissSnipeBtn) {
+    dismissSnipeBtn.addEventListener('click', handleDismissPendingSnipe);
+  }
+  const openBtn = document.getElementById('open-notebooklm-btn');
+  if (openBtn) {
+    openBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: 'https://notebook.google.com' });
+    });
+  }
+
+  // Attach searchable notebook picker
+  if (window.NotebookPicker && notebookSearch) {
+    notebookPicker = NotebookPicker.attachSearchablePicker({
+      searchInput: notebookSearch,
+      clearBtn: notebookSearchClear,
+      selectEl: notebookSelect,
+      countHintEl: notebookSearchCount,
+      getNotebooks: () => notebooks,
+      formatOption: (nb) => {
+        const sourcesText = I18n ? I18n.get('common_sources') : 'sources';
+        return `${nb.emoji} ${nb.name} (${nb.sources} ${sourcesText})`;
+      },
+      emptyText: () => (I18n ? I18n.get('popup_noMatchingNotebooks') : 'No matching notebooks'),
+      onSelect: () => {
+        updateImportButtons();
+      }
+    });
+  }
   if (commentsModeSelect) {
     commentsModeSelect.addEventListener('change', handleCommentsModeChange);
   }
@@ -111,8 +157,8 @@ async function init() {
     switchTab('settings');
   }
 
-  // Check for pending URL from context menu
-  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks']);
+  // Check for pending URL / links / snipe from context menu or popup
+  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks', 'pendingSnipe']);
   if (storage.pendingUrl) {
     linksInput.value = storage.pendingUrl;
     updateLinkCount();
@@ -125,6 +171,16 @@ async function init() {
     linksInput.value = linksInput.value ? `${linksInput.value}\n${grabbed}` : grabbed;
     updateLinkCount();
     chrome.storage.local.remove(['pendingLinks']);
+  }
+
+  // Check for pending Highlight & Snipe text snippet
+  if (storage.pendingSnipe && storage.pendingSnipe.text) {
+    pendingSnipe = storage.pendingSnipe;
+    if (pendingSnipeCard) {
+      pendingSnipeTitle.textContent = pendingSnipe.title || '';
+      pendingSnipePreview.textContent = pendingSnipe.text;
+      pendingSnipeCard.classList.remove('hidden');
+    }
   }
 
   // Load data
@@ -193,6 +249,8 @@ async function loadNotebooks() {
       emptyOption.value = '';
       emptyOption.textContent = noNotebooksText;
       notebookSelect.appendChild(emptyOption);
+    } else if (notebookPicker) {
+      notebookPicker.refresh(lastNotebook);
     } else {
       const sourcesText = I18n ? I18n.get('common_sources') : 'sources';
       notebooks.forEach(nb => {
@@ -475,6 +533,54 @@ function updateImportButtons() {
 
   importTabsBtn.disabled = !hasNotebook || selectedTabs.size === 0;
   importTabsBtn.textContent = `📦 ${importTabsText} (${selectedTabs.size})`;
+
+  if (importSnipeBtn) {
+    importSnipeBtn.disabled = !hasNotebook || !pendingSnipe;
+  }
+}
+
+// Import pending Highlight & Snipe snippet into selected notebook
+async function handleImportPendingSnipe() {
+  const notebookId = notebookSelect.value;
+  if (!notebookId || !pendingSnipe) return;
+
+  try {
+    importSnipeBtn.disabled = true;
+    const response = await sendMessage({
+      cmd: 'add-text-source',
+      notebookId,
+      text: pendingSnipe.text,
+      title: pendingSnipe.title
+    });
+
+    if (response.error) {
+      showStatus('error', response.error);
+      importSnipeBtn.disabled = false;
+      return;
+    }
+
+    await chrome.storage.sync.set({ lastNotebook: notebookId });
+    await chrome.storage.local.remove('pendingSnipe');
+    pendingSnipe = null;
+    if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+
+    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
+    const successText = I18n ? I18n.get('popup_success') : 'Added successfully!';
+    const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
+    showStatus('success', `✓ ${successText}<br><a href="${notebookUrl}" target="_blank">${openText} →</a>`);
+    await recordImportSuccess();
+    await loadNotebooks();
+  } catch (error) {
+    showStatus('error', error.message);
+    importSnipeBtn.disabled = false;
+  }
+}
+
+// Dismiss pending Highlight & Snipe snippet
+async function handleDismissPendingSnipe() {
+  pendingSnipe = null;
+  await chrome.storage.local.remove('pendingSnipe');
+  if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
 }
 
 // Handle new notebook creation
@@ -498,6 +604,7 @@ async function handleNewNotebook() {
       showStatus('error', response.error);
     } else {
       showStatus('success', `✓ ${name}`);
+      if (notebookPicker) notebookPicker.clear();
       await loadNotebooks();
       notebookSelect.value = response.notebook.id;
       updateImportButtons();
@@ -703,14 +810,6 @@ function sendMessage(message) {
 // Load settings
 async function loadSettings() {
   try {
-    // Add click handler for Open NotebookLM button
-    const openBtn = document.getElementById('open-notebooklm-btn');
-    if (openBtn) {
-      openBtn.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'https://notebook.google.com' });
-      });
-    }
-
     // Show extension version in the About section
     const versionEl = document.getElementById('about-version');
     if (versionEl) {
@@ -718,7 +817,7 @@ async function loadSettings() {
     }
 
     // Load saved settings
-    const storage = await chrome.storage.sync.get(['autoOpenNotebook', 'enableBulkDelete', 'language', 'theme']);
+    const storage = await chrome.storage.sync.get(['autoOpenNotebook', 'enableBulkDelete', 'enableSyncDrive', 'language', 'theme']);
 
     // Initialize theme toggle state
     if (themeToggle) {
@@ -770,6 +869,11 @@ async function loadSettings() {
       enableBulkDelete.checked = storage.enableBulkDelete !== false;
     }
 
+    // Set Drive sync checkbox (default to true)
+    if (enableSyncDrive) {
+      enableSyncDrive.checked = storage.enableSyncDrive !== false;
+    }
+
     // Load comments settings
     const localSettings = await chrome.storage.local.get(['commentsMode', 'commentsLimit', 'commentsIncludeReplies']);
     if (commentsModeSelect) {
@@ -815,7 +919,7 @@ async function handleLanguageChange() {
 // point at a different account now — the email is the source of truth.
 async function resolveSelectedAccount(accountList) {
   const storage = await chrome.storage.sync.get(['selectedAccount', 'selectedAccountEmail']);
-  const savedIndex = storage.selectedAccount || 0;
+  const savedIndex = storage.selectedAccount ?? 0;
   const savedEmail = storage.selectedAccountEmail;
 
   if (accountList.length === 0) return savedIndex;
@@ -868,6 +972,11 @@ async function handleAutoOpenChange() {
 // Handle bulk delete checkbox change
 async function handleBulkDeleteChange() {
   await chrome.storage.sync.set({ enableBulkDelete: enableBulkDelete.checked });
+}
+
+// Handle Drive sync checkbox change
+async function handleSyncDriveChange() {
+  await chrome.storage.sync.set({ enableSyncDrive: enableSyncDrive.checked });
 }
 
 // Handle comments mode change

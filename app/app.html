@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Add to NotebookLM</title>
+  <title>Add to NotebookLM · Gemini Notebook</title>
   <style>
     /* ===== CSS Variables - Light Theme ===== */
     :root {
@@ -188,6 +188,90 @@
       margin-bottom: 8px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+    }
+
+    .notebook-search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .notebook-search {
+      width: 100%;
+      padding: 10px 64px 10px 14px;
+      font-size: 14px;
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .notebook-search:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.15);
+    }
+
+    .notebook-search::placeholder {
+      color: var(--text-muted);
+    }
+
+    .notebook-search-count {
+      position: absolute;
+      right: 34px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .notebook-search-clear {
+      position: absolute;
+      right: 10px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .notebook-search-clear:hover {
+      color: var(--text-primary);
+      background: var(--bg-card-hover);
+    }
+
+    .snipe-preview {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      background: var(--bg-input);
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin: 10px 0 14px 0;
+      max-height: 140px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    .about-support-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color var(--transition-fast);
+    }
+
+    .about-support-link:hover {
+      color: var(--text-primary);
+      text-decoration: underline;
     }
 
     .form-select {
@@ -782,10 +866,10 @@
 <body>
   <div class="container">
     <div class="header">
-      <img src="../icons/icon48.png" alt="NotebookLM">
+      <img src="../icons/icon48.png" alt="Gemini Notebook (NotebookLM)">
       <div>
         <h1>📔 <span data-i18n="app_title">Add to NotebookLM</span></h1>
-        <p data-i18n="app_description">Your toolkit for working with NotebookLM</p>
+        <p data-i18n="app_description">Your toolkit for working with Gemini Notebook (NotebookLM)</p>
       </div>
     </div>
 
@@ -800,6 +884,18 @@
     <div class="card">
       <div class="card-title">📔 <span data-i18n="bulk_selectNotebook">Select Notebook</span></div>
       <div class="form-group">
+        <div class="notebook-search-wrap">
+          <input
+            type="text"
+            id="notebook-search"
+            class="notebook-search"
+            data-i18n-placeholder="popup_searchNotebooks"
+            placeholder="Search notebooks..."
+            autocomplete="off"
+          >
+          <span id="notebook-search-count" class="notebook-search-count hidden"></span>
+          <button type="button" id="notebook-search-clear" class="notebook-search-clear hidden" aria-label="Clear">×</button>
+        </div>
         <select id="notebook-select" class="form-select">
           <option value="" data-i18n="popup_loadingNotebooks">Loading notebooks...</option>
         </select>
@@ -807,6 +903,21 @@
       <button id="new-notebook-btn" class="btn btn-secondary">
         ➕ <span data-i18n="bulk_createNewNotebook">Create New Notebook</span>
       </button>
+    </div>
+
+    <!-- Pending Highlight & Snipe Card (shown when direct snipe needs notebook selection) -->
+    <div id="pending-snipe-card" class="card hidden">
+      <div class="card-title">✂️ <span data-i18n="snipe_pendingTitle">Saved text snippet ready to import</span></div>
+      <div id="pending-snipe-title" style="font-weight: 600; font-size: 14px;"></div>
+      <div id="pending-snipe-preview" class="snipe-preview"></div>
+      <div class="actions" style="margin-top: 0;">
+        <button id="import-snipe-btn" class="btn btn-primary" disabled>
+          ✂️ <span data-i18n="snipe_importBtn">Save snippet to selected notebook</span>
+        </button>
+        <button id="dismiss-snipe-btn" class="btn btn-secondary">
+          <span data-i18n="popup_cancel">Cancel</span>
+        </button>
+      </div>
     </div>
 
     <!-- Links Tab Content -->
@@ -906,16 +1017,23 @@ https://notion.so/page
       <div class="form-group">
         <label class="checkbox-label">
           <input type="checkbox" id="enable-bulk-delete" checked>
-          <span data-i18n="settings_enableBulkDelete">Enable bulk delete button in NotebookLM</span>
+          <span data-i18n="settings_enableBulkDelete">Enable bulk delete button in Gemini Notebook (NotebookLM)</span>
         </label>
-        <div class="link-count" data-i18n="settings_bulkDeleteHint">Shows a delete button when you select multiple sources in NotebookLM</div>
+        <div class="link-count" data-i18n="settings_bulkDeleteHint">Shows a delete button when you select multiple sources in Gemini Notebook (NotebookLM)</div>
+      </div>
+
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="enable-sync-drive" checked>
+          <span data-i18n="settings_enableSyncDrive">Enable Drive sync button in Gemini Notebook (NotebookLM)</span>
+        </label>
+        <div class="link-count" data-i18n="settings_syncDriveHint">Shows a sync button to refresh Google Docs and Sheets sources in Gemini Notebook (NotebookLM)</div>
       </div>
 
       <div class="settings-section">
         <div class="card-title">📺 <span data-i18n="settings_youtube">YouTube Settings</span></div>
         <div class="link-count" style="margin-bottom: 16px;" data-i18n="settings_youtubeHint">
-          For YouTube playlists and channels, use the buttons that appear directly on YouTube pages.
-          The extension will automatically extract video URLs using YouTube's InnerTube API.
+          Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos or comments.
         </div>
 
         <div class="form-group">
@@ -979,8 +1097,14 @@ https://notion.so/page
 
         <div style="margin-top: 20px;">
           <button class="btn btn-secondary" id="open-notebooklm-btn">
-            📔 <span data-i18n="settings_openNotebookLM">Open NotebookLM</span>
+            📔 <span data-i18n="settings_openNotebookLM">Open Gemini Notebook (NotebookLM)</span>
           </button>
+        </div>
+
+        <div>
+          <a href="https://github.com/AndyShaman/add_to_NotebookLM/blob/main/SUPPORT.md" target="_blank" rel="noopener noreferrer" class="about-support-link">
+            <span>♡</span> <span data-i18n="about_support">Support project (optional)</span>
+          </a>
         </div>
 
         <div class="about-trademark" data-i18n="about_trademark">NotebookLM and Gemini are trademarks of Google LLC. This extension is an independent project, not affiliated with Google.</div>
@@ -1000,6 +1124,7 @@ https://notion.so/page
   </div>
 
   <script src="../lib/i18n.js"></script>
+  <script src="../lib/notebook-picker.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Add to NotebookLM</title>
+  <title>Add to NotebookLM · Gemini Notebook</title>
   <style>
     /* ===== CSS Variables - Light Theme ===== */
     :root {
@@ -149,6 +149,60 @@
       margin-bottom: 6px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+    }
+
+    .notebook-search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    .notebook-search {
+      width: 100%;
+      padding: 7px 54px 7px 10px;
+      font-size: 12px;
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .notebook-search:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.14);
+    }
+
+    .notebook-search::placeholder {
+      color: var(--text-muted);
+    }
+
+    .notebook-search-count {
+      position: absolute;
+      right: 26px;
+      font-size: 11px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .notebook-search-clear {
+      position: absolute;
+      right: 6px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1;
+      padding: 2px 5px;
+      border-radius: 4px;
+    }
+
+    .notebook-search-clear:hover {
+      color: var(--text-primary);
+      background: var(--bg-card-hover);
     }
 
     .notebook-row {
@@ -546,7 +600,7 @@
 </head>
 <body>
   <div class="header">
-    <img src="../icons/icon32.png" alt="NotebookLM">
+    <img src="../icons/icon32.png" alt="Gemini Notebook (NotebookLM)">
     <h1>Add to NotebookLM</h1>
   </div>
 
@@ -561,6 +615,18 @@
 
   <!-- Notebook selector -->
   <div class="section-label" data-i18n="popup_selectNotebook">Add to notebook:</div>
+  <div class="notebook-search-wrap">
+    <input
+      type="text"
+      id="notebook-search"
+      class="notebook-search"
+      data-i18n-placeholder="popup_searchNotebooks"
+      placeholder="Search notebooks..."
+      autocomplete="off"
+    >
+    <span id="notebook-search-count" class="notebook-search-count hidden"></span>
+    <button type="button" id="notebook-search-clear" class="notebook-search-clear hidden" aria-label="Clear">×</button>
+  </div>
   <div class="notebook-row">
     <select id="notebook-select" class="notebook-select">
       <option value="" data-i18n="popup_loadingNotebooks">Loading notebooks...</option>
@@ -632,6 +698,8 @@
   </div>
 
   <script src="../lib/i18n.js"></script>
+  <script src="../lib/notebooklm-rpc.js"></script>
+  <script src="../lib/notebook-picker.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
