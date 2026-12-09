@@ -424,4 +424,35 @@ describe('v1.4 Round 2 verification fixes', () => {
     assert.equal(readme.includes('*Save as Source*'), false, 'Use exact UI label "Save to Source"');
     assert.equal(readme.includes('*В источник*'), false, 'Use exact UI label "В источники"');
   });
+
+  it('LIVE-1: extractSourceTextFromHizoJc strips internal AST UUID strings from PDF/source text', () => {
+    const inner = [
+      [['src-1'], 'Sample.pdf'],
+      null,
+      null,
+      [
+        [
+          '4f24994d-f3da-48c6-b78a-5642065a819d',
+          [0, 12, ['Hello World ']],
+          '9cac322b-1d86-46c9-b7dd-32be12e9324d',
+          [12, 24, ['Clean Text.']]
+        ]
+      ]
+    ];
+    const raw = `)]}'\n${JSON.stringify([['wrb.fr', 'hizoJc', JSON.stringify(inner)]])}`;
+    const extracted = NotebookLMRPC.extractSourceTextFromHizoJc(raw);
+    assert.equal(extracted.text.includes('4f24994d-f3da-48c6-b78a-5642065a819d'), false);
+    assert.equal(extracted.text.includes('9cac322b-1d86-46c9-b7dd-32be12e9324d'), false);
+    assert.equal(extracted.text, 'Hello World Clean Text.');
+  });
+
+  it('LIVE-2: content/notebooklm.js pins #nlm-chat-toolbar outside scrolling .chat-panel-content', () => {
+    const contentJs = readText('content/notebooklm.js');
+    assert.match(
+      contentJs,
+      /content\.parentElement\.insertBefore\(toolbar,\s*content\)/,
+      'Chat toolbar must be inserted before .chat-panel-content so it stays pinned above scrolled chat history'
+    );
+    assert.match(contentJs, /#nlm-chat-toolbar\s*\{[^}]*flex-shrink:\s*0/s);
+  });
 });

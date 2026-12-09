@@ -455,8 +455,11 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        padding: 6px 12px;
+        padding: 8px 16px;
         flex-wrap: wrap;
+        flex-shrink: 0;
+        z-index: 2;
+        border-bottom: 1px solid rgba(128, 128, 128, 0.16);
         font-family: 'Google Sans Text', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
       }
 
@@ -1390,12 +1393,12 @@
     toolbar.appendChild(pdfBtn);
     toolbar.appendChild(saveChatBtn);
 
-    const header = chatPanel.querySelector('chat-panel-header, .chat-panel-header, .panel-header');
     const content = chatPanel.querySelector('.chat-panel-content');
-    if (header && header.parentElement) {
+    const header = chatPanel.querySelector('chat-panel-header, .chat-panel-header, .panel-header');
+    if (content && content.parentElement) {
+      content.parentElement.insertBefore(toolbar, content);
+    } else if (header && header.parentElement) {
       header.insertAdjacentElement('afterend', toolbar);
-    } else if (content) {
-      content.insertBefore(toolbar, content.firstChild);
     } else {
       chatPanel.insertBefore(toolbar, chatPanel.firstChild);
     }
