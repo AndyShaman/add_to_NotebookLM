@@ -57,11 +57,13 @@ advertising, no analytics and no telemetry.</p>
   <li><strong>YouTube comments and video metadata.</strong> When you explicitly run comment
       import on a YouTube video, comments are fetched, formatted locally and added as text
       sources to your Google Notebook.</li>
-  <li><strong>Settings.</strong> Language, theme, selected account, optional MCP bridge
-      preferences (including a locally generated secret token) and similar preferences are
-      kept in Chrome extension storage (locally, optionally synced by Chrome to your own
-      browser profile; the MCP bridge secret stays strictly in local storage and is never
-      synced).</li>
+  <li><strong>Settings and temporary session state.</strong> Language, theme, selected account,
+      and optional MCP bridge preferences (including a locally generated bridge secret) are kept in
+      Chrome extension storage. Preferences may be synced by Chrome to your own browser profile,
+      while the local MCP bridge secret stays strictly in <code>chrome.storage.local</code> and is
+      never synced. Short-lived working entries — such as chat export preview payloads and
+      5-minute MCP idempotency keys — are stored only in <code>chrome.storage.session</code> and
+      are cleared automatically on expiration or when you close the browser.</li>
 </ul>
 
 <h2>Optional Local MCP Bridge</h2>
@@ -73,9 +75,12 @@ your Google Notebook. This feature is <strong>disabled by default</strong>.</p>
       the Extension connects over the local loopback interface (<code>127.0.0.1</code>,
       default port <code>18423</code>) to a local MCP server running on the same computer.</li>
   <li>Every connection is mutually authenticated using a locally generated 384-bit random
-      secret and <code>HMAC-SHA384</code> challenge-response plus per-request signatures.
-      The raw secret is never sent over WebSocket frames or HTTP headers and is never
-      transmitted to the developer or any third-party server.</li>
+      bridge secret stored in <code>chrome.storage.local</code> and <code>HMAC-SHA384</code>
+      challenge-response plus per-request and per-response signatures. The raw secret is never sent
+      over WebSocket frames or HTTP headers and is never transmitted automatically by the Extension
+      to the developer or any third-party server. Note that if you manually copy and paste a setup
+      prompt containing the bridge secret into a cloud AI chat, that prompt will be transmitted to
+      your chosen AI provider; the Extension UI also provides a token-free setup prompt option.</li>
   <li>Source deletion via MCP is disabled by default behind a separate opt-in toggle.</li>
   <li>Any notebook content or query results requested by the desktop AI agent you choose to
       connect are handed only to that local agent on your computer and are governed by that
@@ -83,11 +88,14 @@ your Google Notebook. This feature is <strong>disabled by default</strong>.</p>
 </ul>
 
 <h2>Authentication</h2>
-<p>The Extension does not collect, read or store your passwords, cookies or tokens.
-Requests to Google services are performed by your browser with the session cookies your
-browser already holds, the same way the Google Notebook web page itself works. Short-lived
-anti-CSRF request tokens provided by the Google Notebook page are used in memory to perform
-the actions you request and are not persisted.</p>
+<p>The Extension does not collect, read, or store your Google account passwords, browser session
+cookies, or Google authentication tokens. Requests to Google services are performed by your browser
+with the session cookies your browser already holds, the same way the Google Notebook web page
+itself works. Short-lived anti-CSRF request tokens provided by the Google Notebook page are used in
+memory only to perform the actions you request and are never persisted. Separately, if you open or
+enable the optional Local MCP Bridge, the Extension generates and stores a local random bridge
+secret solely in <code>chrome.storage.local</code> to authenticate loopback connections on your own
+computer.</p>
 
 <h2>Data sharing</h2>
 <p>By default, the only recipient of any data is Google LLC — specifically, your own Google
@@ -102,9 +110,12 @@ sources and notebooks in your Google Notebook); and does not use user data to de
 creditworthiness or for lending purposes.</p>
 
 <h2>Data retention</h2>
-<p>The Extension retains only local settings in Chrome extension storage. They are removed
-when you uninstall the Extension. The Extension keeps no copies of pages, PDFs or comments
-after they are handed to your Google Notebook.</p>
+<p>The Extension retains persistent settings (and, if used, the local MCP bridge secret) in Chrome
+extension storage until you rotate/clear them or uninstall the Extension. Short-lived operational
+data in <code>chrome.storage.session</code> (chat export preview payloads and 5-minute MCP
+idempotency keys) is cleared automatically upon expiration or when the browser closes. The
+Extension keeps no permanent copies of pages, PDFs, or comments after they are handed to your
+Google Notebook.</p>
 
 <h2>Security</h2>
 <p>All remote network requests go directly from your browser to Google over HTTPS. When the

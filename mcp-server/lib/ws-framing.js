@@ -16,6 +16,32 @@ const OPCODES = {
   PONG: 0xa
 };
 
+const MAX_UPGRADE_HEAD_BYTES = 16384;
+const MAX_SOCKET_BACKLOG_BYTES = 8 * 1024 * 1024;
+
+function isValidWireCloseCode(code) {
+  return (
+    (code >= 1000 && code <= 1003) ||
+    (code >= 1007 && code <= 1011) ||
+    (code >= 3000 && code <= 4999)
+  );
+}
+
+function hasConnectionUpgradeToken(headerValue) {
+  if (typeof headerValue !== 'string') return false;
+  return headerValue
+    .split(',')
+    .some(token => token.trim().toLowerCase() === 'upgrade');
+}
+
+function isValidWebSocketKey(key) {
+  if (typeof key !== 'string') return false;
+  const trimmed = key.trim();
+  if (!/^[A-Za-z0-9+/]{22}==$/.test(trimmed)) return false;
+  const decoded = Buffer.from(trimmed, 'base64');
+  return decoded.length === 16 && decoded.toString('base64') === trimmed;
+}
+
 function computeAcceptKey(secWebSocketKey) {
   return crypto
     .createHash('sha1')
@@ -69,30 +95,104 @@ function encodeFrame({ opcode, payload = Buffer.alloc(0), fin = true, masked = f
 }
 
 class WsFrameReader {
-  constructor({ maxPayloadBytes = 4 * 1024 * 1024 } = {}) {
+  constructor({ maxPayloadBytes = 4 * 1024 * 1024, expectMasked = null, maxFragments = 1024 } = {}) {
     this.maxPayloadBytes = maxPayloadBytes;
-    this.buffer = Buffer.alloc(0);
+    this.expectMasked = expectMasked;
+    this.maxFragments = maxFragments;
+    this._chunks = [];
+    this._headOffset = 0;
+    this._bufferedBytes = 0;
+    this._utf8Decoder = new TextDecoder('utf-8', { fatal: true });
     this.fragOpcode = null;
     this.fragChunks = [];
     this.fragSize = 0;
   }
 
+  _peekBytes(len) {
+    if (this._bufferedBytes < len) return null;
+    const first = this._chunks[0];
+    if (first.length - this._headOffset >= len) {
+      return first.subarray(this._headOffset, this._headOffset + len);
+    }
+    const out = Buffer.allocUnsafe(len);
+    let written = 0;
+    let chunkIdx = 0;
+    let offset = this._headOffset;
+    while (written < len) {
+      const c = this._chunks[chunkIdx];
+      const take = Math.min(c.length - offset, len - written);
+      c.copy(out, written, offset, offset + take);
+      written += take;
+      chunkIdx++;
+      offset = 0;
+    }
+    return out;
+  }
+
+  _readBytes(len) {
+    if (this._bufferedBytes < len) return null;
+    if (len === 0) return Buffer.alloc(0);
+    if (this._chunks.length === 1) {
+      const only = this._chunks[0];
+      const avail = only.length - this._headOffset;
+      if (avail === len) {
+        const out = this._headOffset === 0 ? only : only.subarray(this._headOffset);
+        this._chunks = [];
+        this._headOffset = 0;
+        this._bufferedBytes = 0;
+        return out;
+      }
+      const out = only.subarray(this._headOffset, this._headOffset + len);
+      this._headOffset += len;
+      this._bufferedBytes -= len;
+      return out;
+    }
+    const out = Buffer.allocUnsafe(len);
+    let written = 0;
+    while (written < len) {
+      const head = this._chunks[0];
+      const avail = head.length - this._headOffset;
+      const take = Math.min(avail, len - written);
+      head.copy(out, written, this._headOffset, this._headOffset + take);
+      written += take;
+      this._headOffset += take;
+      if (this._headOffset >= head.length) {
+        this._chunks.shift();
+        this._headOffset = 0;
+      }
+    }
+    this._bufferedBytes -= len;
+    return out;
+  }
+
+  _validateUtf8(buf) {
+    try {
+      this._utf8Decoder.decode(buf);
+    } catch (e) {
+      const err = new Error('Invalid UTF-8 in WebSocket frame');
+      err.closeCode = 1007;
+      throw err;
+    }
+  }
+
   push(chunk) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     if (buf.length > 0) {
-      this.buffer = this.buffer.length === 0 ? buf : Buffer.concat([this.buffer, buf]);
+      this._chunks.push(buf);
+      this._bufferedBytes += buf.length;
     }
 
     const messages = [];
 
-    while (this.buffer.length >= 2) {
-      const b0 = this.buffer[0];
-      const b1 = this.buffer[1];
+    while (this._bufferedBytes >= 2) {
+      const hdr2 = this._peekBytes(2);
+      const b0 = hdr2[0];
+      const b1 = hdr2[1];
       const fin = Boolean(b0 & 0x80);
       const rsv = b0 & 0x70;
       const opcode = b0 & 0x0f;
       const masked = Boolean(b1 & 0x80);
-      let payloadLen = b1 & 0x7f;
+      const lenCode = b1 & 0x7f;
 
       if (rsv !== 0) {
         const err = new Error('Non-zero RSV bits in WebSocket frame');
@@ -100,15 +200,61 @@ class WsFrameReader {
         throw err;
       }
 
+      if (this.expectMasked === true && !masked) {
+        const err = new Error('Client WebSocket frames must be masked');
+        err.closeCode = 1002;
+        throw err;
+      }
+      if (this.expectMasked === false && masked) {
+        const err = new Error('Server WebSocket frames must not be masked');
+        err.closeCode = 1002;
+        throw err;
+      }
+
+      const isControl = opcode >= 0x8;
+      if (isControl) {
+        if (opcode !== OPCODES.CLOSE && opcode !== OPCODES.PING && opcode !== OPCODES.PONG) {
+          const err = new Error(`Reserved WebSocket control opcode: ${opcode}`);
+          err.closeCode = 1002;
+          throw err;
+        }
+      } else if (
+        opcode !== OPCODES.CONTINUATION &&
+        opcode !== OPCODES.TEXT &&
+        opcode !== OPCODES.BINARY
+      ) {
+        const err = new Error(`Unsupported WebSocket data opcode: ${opcode}`);
+        err.closeCode = 1002;
+        throw err;
+      }
+
       let offset = 2;
-      if (payloadLen === 126) {
-        if (this.buffer.length < offset + 2) break;
-        payloadLen = this.buffer.readUInt16BE(offset);
-        offset += 2;
-      } else if (payloadLen === 127) {
-        if (this.buffer.length < offset + 8) break;
-        const bigLen = this.buffer.readBigUInt64BE(offset);
-        offset += 8;
+      let payloadLen = lenCode;
+      if (lenCode === 126) {
+        if (this._bufferedBytes < 4) break;
+        const hdr4 = this._peekBytes(4);
+        payloadLen = hdr4.readUInt16BE(2);
+        offset = 4;
+        if (payloadLen < 126) {
+          const err = new Error('Non-minimal 16-bit WebSocket payload length');
+          err.closeCode = 1002;
+          throw err;
+        }
+      } else if (lenCode === 127) {
+        if (this._bufferedBytes < 10) break;
+        const hdr10 = this._peekBytes(10);
+        if ((hdr10[2] & 0x80) !== 0) {
+          const err = new Error('Invalid 64-bit WebSocket payload length (MSB set)');
+          err.closeCode = 1002;
+          throw err;
+        }
+        const bigLen = hdr10.readBigUInt64BE(2);
+        offset = 10;
+        if (bigLen <= 65535n) {
+          const err = new Error('Non-minimal 64-bit WebSocket payload length');
+          err.closeCode = 1002;
+          throw err;
+        }
         if (bigLen > BigInt(this.maxPayloadBytes) || bigLen > BigInt(Number.MAX_SAFE_INTEGER)) {
           const err = new Error(`WebSocket payload exceeds limit (${this.maxPayloadBytes} bytes)`);
           err.closeCode = 1009;
@@ -123,41 +269,58 @@ class WsFrameReader {
         throw err;
       }
 
-      const isControl = opcode >= 0x8;
       if (isControl && (!fin || payloadLen > 125)) {
         const err = new Error('Invalid WebSocket control frame');
         err.closeCode = 1002;
         throw err;
       }
 
-      let maskKey = null;
-      if (masked) {
-        if (this.buffer.length < offset + 4) break;
-        maskKey = this.buffer.subarray(offset, offset + 4);
-        offset += 4;
-      }
+      const maskLen = masked ? 4 : 0;
+      const totalFrameLen = offset + maskLen + payloadLen;
+      if (this._bufferedBytes < totalFrameLen) break;
 
-      if (this.buffer.length < offset + payloadLen) break;
-
-      const rawPayload = this.buffer.subarray(offset, offset + payloadLen);
+      const frameBuf = this._readBytes(totalFrameLen);
       let payload;
       if (masked) {
+        const maskKey = frameBuf.subarray(offset, offset + 4);
+        const rawPayload = frameBuf.subarray(offset + 4, totalFrameLen);
         payload = Buffer.allocUnsafe(payloadLen);
         for (let i = 0; i < payloadLen; i++) {
           payload[i] = rawPayload[i] ^ maskKey[i & 3];
         }
       } else {
-        payload = Buffer.from(rawPayload);
+        payload = Buffer.from(frameBuf.subarray(offset, totalFrameLen));
       }
 
-      this.buffer = this.buffer.subarray(offset + payloadLen);
-
       if (isControl) {
+        if (opcode === OPCODES.CLOSE) {
+          if (payload.length === 1) {
+            const err = new Error('Invalid 1-byte WebSocket CLOSE payload');
+            err.closeCode = 1002;
+            throw err;
+          }
+          if (payload.length >= 2) {
+            const closeCode = payload.readUInt16BE(0);
+            if (!isValidWireCloseCode(closeCode)) {
+              const err = new Error(`Invalid WebSocket CLOSE status code: ${closeCode}`);
+              err.closeCode = 1002;
+              throw err;
+            }
+            if (payload.length > 2) {
+              this._validateUtf8(payload.subarray(2));
+            }
+          }
+        }
         messages.push({ opcode, payload, fin: true });
       } else if (opcode === OPCODES.CONTINUATION) {
         if (this.fragOpcode === null) {
           const err = new Error('Unexpected CONTINUATION frame');
           err.closeCode = 1002;
+          throw err;
+        }
+        if (this.fragChunks.length + 1 > this.maxFragments) {
+          const err = new Error(`WebSocket message exceeds fragment limit (${this.maxFragments})`);
+          err.closeCode = 1009;
           throw err;
         }
         this.fragSize += payload.length;
@@ -168,32 +331,37 @@ class WsFrameReader {
         }
         this.fragChunks.push(payload);
         if (fin) {
-          messages.push({
-            opcode: this.fragOpcode,
-            payload: Buffer.concat(this.fragChunks, this.fragSize),
-            fin: true
-          });
+          const fullPayload = Buffer.concat(this.fragChunks, this.fragSize);
+          const msgOpcode = this.fragOpcode;
           this.fragOpcode = null;
           this.fragChunks = [];
           this.fragSize = 0;
+          if (msgOpcode === OPCODES.TEXT) {
+            this._validateUtf8(fullPayload);
+          }
+          messages.push({ opcode: msgOpcode, payload: fullPayload, fin: true });
         }
-      } else if (opcode === OPCODES.TEXT || opcode === OPCODES.BINARY) {
+      } else {
         if (this.fragOpcode !== null) {
           const err = new Error('New data frame received before fragmented message completed');
           err.closeCode = 1002;
           throw err;
         }
         if (fin) {
+          if (opcode === OPCODES.TEXT) {
+            this._validateUtf8(payload);
+          }
           messages.push({ opcode, payload, fin: true });
         } else {
+          if (this.maxFragments < 1) {
+            const err = new Error(`WebSocket message exceeds fragment limit (${this.maxFragments})`);
+            err.closeCode = 1009;
+            throw err;
+          }
           this.fragOpcode = opcode;
           this.fragChunks = [payload];
           this.fragSize = payload.length;
         }
-      } else {
-        const err = new Error(`Unsupported WebSocket opcode: ${opcode}`);
-        err.closeCode = 1002;
-        throw err;
       }
     }
 
@@ -206,18 +374,30 @@ class WsConnection extends EventEmitter {
     super();
     this.socket = socket;
     this.isServer = Boolean(isServer);
-    this.reader = new WsFrameReader({ maxPayloadBytes });
+    this.reader = new WsFrameReader({ maxPayloadBytes, expectMasked: this.isServer });
     this.closed = false;
     this.closing = false;
     this.readyState = 1;
     this._bufferedMessages = [];
     this._flushScheduled = false;
+    this._initialBuffer =
+      initialBuffer && initialBuffer.length > 0 ? Buffer.from(initialBuffer) : null;
 
     if (typeof socket.setNoDelay === 'function') {
       socket.setNoDelay(true);
     }
 
     this._onDataBound = chunk => this._onData(chunk);
+    this._onEndBound = () => {
+      if (!this.socket.destroyed && typeof this.socket.end === 'function') {
+        try {
+          this.socket.end();
+        } catch (e) {
+          // ignore
+        }
+      }
+      this._finalizeClose(1006);
+    };
     this._onCloseBound = () => this._finalizeClose(1006);
     this._onErrorBound = err => {
       if (this.listenerCount('error') > 0) {
@@ -241,11 +421,17 @@ class WsConnection extends EventEmitter {
     });
 
     socket.on('data', this._onDataBound);
+    socket.on('end', this._onEndBound);
     socket.on('close', this._onCloseBound);
     socket.on('error', this._onErrorBound);
 
-    if (initialBuffer && initialBuffer.length > 0) {
-      this._onData(initialBuffer);
+    if (this._initialBuffer) {
+      queueMicrotask(() => {
+        if (this.closed || !this._initialBuffer) return;
+        const initBuf = this._initialBuffer;
+        this._initialBuffer = null;
+        this._processChunk(initBuf);
+      });
     }
   }
 
@@ -258,7 +444,13 @@ class WsConnection extends EventEmitter {
   }
 
   _writeFrame(opcode, payload, fin = true) {
-    if (this.closed || this.socket.destroyed) return false;
+    if (this.closed || this.socket.destroyed || !this.socket.writable) return false;
+    if (
+      typeof this.socket.writableLength === 'number' &&
+      this.socket.writableLength > MAX_SOCKET_BACKLOG_BYTES
+    ) {
+      return false;
+    }
     try {
       const frame = encodeFrame({
         opcode,
@@ -266,7 +458,8 @@ class WsConnection extends EventEmitter {
         fin,
         masked: !this.isServer
       });
-      return this.socket.write(frame);
+      this.socket.write(frame);
+      return true;
     } catch (e) {
       return false;
     }
@@ -274,13 +467,23 @@ class WsConnection extends EventEmitter {
 
   _onData(chunk) {
     if (this.closed) return;
+    if (this._initialBuffer) {
+      const initBuf = this._initialBuffer;
+      this._initialBuffer = null;
+      this._processChunk(initBuf);
+      if (this.closed) return;
+    }
+    this._processChunk(chunk);
+  }
+
+  _processChunk(chunk) {
+    if (this.closed) return;
     let frames;
     try {
       frames = this.reader.push(chunk);
     } catch (err) {
       const code = err.closeCode || 1002;
       this.close(code, err.message);
-      this.socket.destroy();
       return;
     }
 
@@ -301,7 +504,17 @@ class WsConnection extends EventEmitter {
           const reply = Buffer.allocUnsafe(2);
           reply.writeUInt16BE(code, 0);
           this._writeFrame(OPCODES.CLOSE, reply);
-          this.socket.end();
+          try {
+            if (typeof this.socket.end === 'function') this.socket.end();
+          } catch (e) {
+            // ignore
+          }
+          const destroyTimer = setTimeout(() => {
+            if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
+              this.socket.destroy();
+            }
+          }, 150);
+          if (typeof destroyTimer.unref === 'function') destroyTimer.unref();
         }
         this._finalizeClose(code);
         break;
@@ -336,12 +549,14 @@ class WsConnection extends EventEmitter {
       reasonBuf.copy(payload, 2);
       this._writeFrame(OPCODES.CLOSE, payload);
       try {
-        this.socket.end();
+        if (typeof this.socket.end === 'function') this.socket.end();
       } catch (e) {
         // ignore
       }
       const destroyTimer = setTimeout(() => {
-        if (!this.socket.destroyed) this.socket.destroy();
+        if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
+          this.socket.destroy();
+        }
       }, 150);
       if (typeof destroyTimer.unref === 'function') destroyTimer.unref();
     }
@@ -349,7 +564,7 @@ class WsConnection extends EventEmitter {
   }
 
   terminate() {
-    if (!this.socket.destroyed) {
+    if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
       this.socket.destroy();
     }
     this._finalizeClose(1006);
@@ -360,9 +575,12 @@ class WsConnection extends EventEmitter {
     this.closed = true;
     this.closing = true;
     this.readyState = 3;
-    this.socket.removeListener('data', this._onDataBound);
-    this.socket.removeListener('close', this._onCloseBound);
-    this.socket.removeListener('error', this._onErrorBound);
+    if (typeof this.socket.removeListener === 'function') {
+      this.socket.removeListener('data', this._onDataBound);
+      this.socket.removeListener('end', this._onEndBound);
+      this.socket.removeListener('close', this._onCloseBound);
+      this.socket.removeListener('error', this._onErrorBound);
+    }
     this.emit('close', code);
   }
 }
@@ -400,11 +618,18 @@ function createWsServer({
 
     server.on('upgrade', (req, socket, head) => {
       const upgradeHeader = String(req.headers.upgrade || '').toLowerCase();
+      const connHeader = req.headers.connection;
       const wsKey = req.headers['sec-websocket-key'];
       const wsVersion = req.headers['sec-websocket-version'];
 
       let allowed = false;
-      if (upgradeHeader === 'websocket' && wsKey && wsVersion === '13') {
+      if (
+        req.method === 'GET' &&
+        upgradeHeader === 'websocket' &&
+        hasConnectionUpgradeToken(connHeader) &&
+        isValidWebSocketKey(wsKey) &&
+        wsVersion === '13'
+      ) {
         try {
           allowed = verifyUpgrade ? Boolean(verifyUpgrade(req)) : true;
         } catch (e) {
@@ -420,7 +645,7 @@ function createWsServer({
         return;
       }
 
-      const accept = computeAcceptKey(wsKey);
+      const accept = computeAcceptKey(wsKey.trim());
       const responseLines = [
         'HTTP/1.1 101 Switching Protocols',
         'Upgrade: websocket',
@@ -516,6 +741,10 @@ function connectWsClient({
     };
 
     const onError = err => {
+      if (connected && (err.code === 'ECONNRESET' || err.code === 'EPIPE')) {
+        failOccupied(`Server reset connection before completing WebSocket upgrade (${err.code})`);
+        return;
+      }
       fail(err);
     };
 
@@ -529,9 +758,13 @@ function connectWsClient({
       rawHead = rawHead.length === 0 ? Buffer.from(chunk) : Buffer.concat([rawHead, chunk]);
       const sepIdx = rawHead.indexOf('\r\n\r\n');
       if (sepIdx === -1) {
-        if (rawHead.length > 16384) {
+        if (rawHead.length > MAX_UPGRADE_HEAD_BYTES) {
           failOccupied('HTTP response headers too large from non-bridge server');
         }
+        return;
+      }
+      if (sepIdx > MAX_UPGRADE_HEAD_BYTES) {
+        failOccupied('HTTP response headers too large from non-bridge server');
         return;
       }
 
@@ -554,6 +787,16 @@ function connectWsClient({
         const name = lines[i].slice(0, colonIdx).trim().toLowerCase();
         const val = lines[i].slice(colonIdx + 1).trim();
         resHeaders[name] = val;
+      }
+
+      if (String(resHeaders.upgrade || '').toLowerCase() !== 'websocket') {
+        failOccupied('Invalid Upgrade header in WebSocket handshake response');
+        return;
+      }
+
+      if (!hasConnectionUpgradeToken(resHeaders.connection)) {
+        failOccupied('Invalid Connection header in WebSocket handshake response');
+        return;
       }
 
       if (resHeaders['sec-websocket-accept'] !== expectedAccept) {

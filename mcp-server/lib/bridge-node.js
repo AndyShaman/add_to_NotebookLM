@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const ServerProtocol = require('./protocol.js');
 const WsFraming = require('./ws-framing.js');
 
+const MAX_SESSIONS_PER_PEER = 16;
+
 function makeError(code, message) {
   const err = new Error(message || code);
   err.code = code;
@@ -22,6 +24,7 @@ class AgentSession {
     this.agentNonce = null;
     this.sessionKey = null;
     this.seq = 0;
+    this.lastResSeq = 0;
 
     this._handshakePromise = null;
     this._handshakeResolve = null;
@@ -30,6 +33,7 @@ class AgentSession {
 
     this._onlineWaiters = new Set();
     this._pendingRpcs = new Map();
+    this._inFlightCount = 0;
   }
 
   ownsSessionId(sessionId) {
@@ -50,6 +54,7 @@ class AgentSession {
     this.sessionKey = null;
     this.agentNonce = null;
     this.seq = 0;
+    this.lastResSeq = 0;
 
     if (rejectHs && reasonError) {
       rejectHs(reasonError);
@@ -127,8 +132,9 @@ class AgentSession {
     this.agentNonce = ServerProtocol.generateNonceHex();
     this.sessionKey = null;
     this.seq = 0;
+    this.lastResSeq = 0;
 
-    this._handshakePromise = new Promise((resolve, reject) => {
+    const promise = new Promise((resolve, reject) => {
       this._handshakeResolve = resolve;
       this._handshakeReject = reject;
       this._handshakeTimer = setTimeout(() => {
@@ -136,6 +142,7 @@ class AgentSession {
       }, 10000);
       if (typeof this._handshakeTimer.unref === 'function') this._handshakeTimer.unref();
     });
+    this._handshakePromise = promise;
 
     const sent = this.sendRaw({
       type: 'e2e_hello',
@@ -148,7 +155,7 @@ class AgentSession {
       this._resetAuth(makeError('EXTENSION_OFFLINE', 'Chrome extension is not connected'));
     }
 
-    return this._handshakePromise;
+    return promise;
   }
 
   handleMessage(msg) {
@@ -161,10 +168,6 @@ class AgentSession {
 
     if (msg.type === 'extension_offline') {
       this.onExtensionOffline();
-      return;
-    }
-
-    if (msg.type === 'status_update') {
       return;
     }
 
@@ -229,6 +232,24 @@ class AgentSession {
 
     if (msg.type === 'e2e_ready') {
       if (this.authState !== 'handshaking' || msg.sessionId !== this.sessionId) return;
+      if (
+        !this.sessionKey ||
+        typeof msg.readyProof !== 'string' ||
+        msg.protocolVersion !== ServerProtocol.PROTOCOL_VERSION
+      ) {
+        this._resetAuth(makeError('AUTH_FAILED', 'Missing or malformed e2e_ready proof'));
+        return;
+      }
+      const expectedReadyProof = ServerProtocol.makeReadyProof(
+        this.sessionKey,
+        this.sessionId,
+        ServerProtocol.PROTOCOL_VERSION,
+        Boolean(msg.allowDelete)
+      );
+      if (!ServerProtocol.timingSafeEqualHex(msg.readyProof, expectedReadyProof)) {
+        this._resetAuth(makeError('AUTH_FAILED', 'Invalid e2e_ready proof from extension'));
+        return;
+      }
       if (this._handshakeTimer) {
         clearTimeout(this._handshakeTimer);
         this._handshakeTimer = null;
@@ -253,12 +274,58 @@ class AgentSession {
     }
 
     if (msg.type === 'rpc_response') {
-      if (msg.sessionId && msg.sessionId !== this.sessionId) return;
+      if (msg.sessionId !== this.sessionId) return;
       const pending = this._pendingRpcs.get(msg.id);
       if (!pending) return;
+
+      if (
+        this.authState !== 'ready' ||
+        !this.sessionKey ||
+        !Number.isSafeInteger(msg.resSeq) ||
+        msg.resSeq <= 0 ||
+        typeof msg.mac !== 'string'
+      ) {
+        clearTimeout(pending.timer);
+        this._pendingRpcs.delete(msg.id);
+        const err = makeError('AUTH_FAILED', 'Missing or malformed rpc_response authentication');
+        this._resetAuth(err);
+        pending.reject(err);
+        return;
+      }
+
+      const ok = Boolean(msg.ok);
+      const payload = ok ? (msg.result ?? null) : (msg.error ?? null);
+      const expectedMac = ServerProtocol.makeRpcResponseMac(
+        this.sessionKey,
+        this.sessionId,
+        msg.resSeq,
+        msg.id,
+        ok,
+        payload
+      );
+
+      if (!ServerProtocol.timingSafeEqualHex(msg.mac, expectedMac)) {
+        clearTimeout(pending.timer);
+        this._pendingRpcs.delete(msg.id);
+        const err = makeError('AUTH_FAILED', 'Invalid rpc_response MAC');
+        this._resetAuth(err);
+        pending.reject(err);
+        return;
+      }
+
+      if (msg.resSeq <= this.lastResSeq) {
+        clearTimeout(pending.timer);
+        this._pendingRpcs.delete(msg.id);
+        pending.reject(
+          makeError('REPLAY_REJECTED', 'Replayed or out-of-order rpc_response sequence')
+        );
+        return;
+      }
+
+      this.lastResSeq = msg.resSeq;
       clearTimeout(pending.timer);
       this._pendingRpcs.delete(msg.id);
-      if (msg.ok) {
+      if (ok) {
         pending.resolve(msg.result);
       } else {
         const errCode = msg.error?.code || 'RPC_ERROR';
@@ -266,6 +333,7 @@ class AgentSession {
         if (errCode === 'AUTH_FAILED') {
           this.authState = 'idle';
           this.sessionKey = null;
+          this.lastResSeq = 0;
         }
         pending.reject(makeError(errCode, errMsg));
       }
@@ -282,43 +350,38 @@ class AgentSession {
       throw makeError(validationError.code, validationError.message);
     }
 
-    if (this._pendingRpcs.size >= ServerProtocol.MAX_PENDING_PER_SESSION) {
+    if (this._inFlightCount >= ServerProtocol.MAX_PENDING_PER_SESSION) {
       throw makeError(
         'TOO_MANY_PENDING',
         `Too many concurrent requests (limit ${ServerProtocol.MAX_PENDING_PER_SESSION})`
       );
     }
 
-    await this.waitForExtensionOnline(this.coldStartWaitMs);
-    await this.ensureAuthenticated();
+    this._inFlightCount += 1;
+    try {
+      await this.waitForExtensionOnline(this.coldStartWaitMs);
 
-    const seq = ++this.seq;
-    const id = crypto.randomUUID();
-    const safeParams = params ?? {};
-    const mac = ServerProtocol.makeRpcMac(
-      this.sessionKey,
-      this.sessionId,
-      seq,
-      id,
-      method,
-      safeParams
-    );
+      const authStart = Date.now();
+      await this.ensureAuthenticated();
+      const authElapsed = Date.now() - authStart;
 
-    const timeoutMs =
-      method === 'ask_notebook' || method === 'add_tab_pdf'
-        ? ServerProtocol.LONG_RPC_TIMEOUT_MS
-        : ServerProtocol.DEFAULT_RPC_TIMEOUT_MS;
+      if (this.authState !== 'ready' || !this.sessionKey) {
+        throw makeError('AUTH_FAILED', 'Session authentication was reset');
+      }
 
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this._pendingRpcs.delete(id);
-        reject(makeError('RPC_TIMEOUT', `Tool "${method}" timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-      if (typeof timer.unref === 'function') timer.unref();
+      const seq = ++this.seq;
+      const id = crypto.randomUUID();
+      const safeParams = params ?? {};
+      const mac = ServerProtocol.makeRpcMac(
+        this.sessionKey,
+        this.sessionId,
+        seq,
+        id,
+        method,
+        safeParams
+      );
 
-      this._pendingRpcs.set(id, { resolve, reject, timer });
-
-      const sent = this.sendRaw({
+      const frame = {
         type: 'rpc_request',
         sessionId: this.sessionId,
         id,
@@ -326,14 +389,42 @@ class AgentSession {
         method,
         params: safeParams,
         mac
-      });
+      };
 
-      if (!sent) {
-        clearTimeout(timer);
-        this._pendingRpcs.delete(id);
-        reject(makeError('EXTENSION_DISCONNECTED', 'Bridge transport is not connected'));
+      const frameBytes = Buffer.byteLength(JSON.stringify(frame), 'utf8');
+      if (frameBytes > ServerProtocol.MAX_WS_PAYLOAD_BYTES) {
+        throw makeError(
+          'PAYLOAD_TOO_LARGE',
+          `Serialized RPC frame (${frameBytes} bytes) exceeds maximum WebSocket payload (${ServerProtocol.MAX_WS_PAYLOAD_BYTES} bytes)`
+        );
       }
-    });
+
+      const baseTimeoutMs =
+        method === 'ask_notebook' || method === 'add_tab_pdf'
+          ? ServerProtocol.LONG_RPC_TIMEOUT_MS
+          : ServerProtocol.DEFAULT_RPC_TIMEOUT_MS;
+      const timeoutMs = Math.max(10000, baseTimeoutMs - authElapsed);
+
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this._pendingRpcs.delete(id);
+          reject(makeError('RPC_TIMEOUT', `Tool "${method}" timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+
+        this._pendingRpcs.set(id, { resolve, reject, timer });
+
+        const sent = this.sendRaw(frame);
+
+        if (!sent) {
+          clearTimeout(timer);
+          this._pendingRpcs.delete(id);
+          reject(makeError('EXTENSION_DISCONNECTED', 'Bridge transport is not connected'));
+        }
+      });
+    } finally {
+      this._inFlightCount = Math.max(0, this._inFlightCount - 1);
+    }
   }
 }
 
@@ -344,8 +435,8 @@ class BridgeNode {
     host = '127.0.0.1',
     port = ServerProtocol.DEFAULT_PORT,
     coldStartWaitMs = ServerProtocol.COLD_START_WAIT_MS,
-    failoverJitterMinMs = 80,
-    failoverJitterMaxMs = 250
+    failoverJitterMinMs = 100,
+    failoverJitterMaxMs = 400
   } = {}) {
     this.token = token || '';
     this.extensionId = extensionId || ServerProtocol.DEFAULT_EXTENSION_ID;
@@ -358,11 +449,14 @@ class BridgeNode {
     this.role = 'idle'; // 'idle' | 'hub' | 'peer' | 'port_occupied'
     this.portOccupiedError = null;
     this.stopping = false;
+    this._startPromise = null;
+    this._startError = null;
 
     this.hubServer = null;
     this.activeExtensionWs = null;
     this.peers = new Set();
     this.sessionToPeer = new Map();
+    this.peerSessions = new Map();
 
     this.peerWs = null;
     this._failoverTimer = null;
@@ -374,10 +468,16 @@ class BridgeNode {
     });
   }
 
-  async start() {
+  start() {
     this.stopping = false;
     this.portOccupiedError = null;
-    await this._tryStartHubOrJoin();
+    this._startError = null;
+    const p = this._tryStartHubOrJoin().catch(err => {
+      this._startError = err;
+      throw err;
+    });
+    this._startPromise = p;
+    return p;
   }
 
   async _tryStartHubOrJoin(attempt = 0) {
@@ -425,10 +525,6 @@ class BridgeNode {
         return;
       }
 
-      this.peerWs = peerWs;
-      this.role = 'peer';
-      this.portOccupiedError = null;
-
       peerWs.on('message', raw => {
         let msg;
         try {
@@ -451,6 +547,17 @@ class BridgeNode {
       peerWs.on('error', () => {
         // Close listener handles failover
       });
+
+      if (peerWs.closed) {
+        this.role = 'idle';
+        this.localSession.onExtensionOffline('HUB_DISCONNECTED', 'Local MCP hub disconnected');
+        this._scheduleFailover();
+        return;
+      }
+
+      this.peerWs = peerWs;
+      this.role = 'peer';
+      this.portOccupiedError = null;
     } catch (err) {
       if (err.code === 'PORT_OCCUPIED_OTHER_APP') {
         this.role = 'port_occupied';
@@ -508,11 +615,19 @@ class BridgeNode {
     }
   }
 
+  _clearPeerRoutes() {
+    this.sessionToPeer.clear();
+    for (const set of this.peerSessions.values()) {
+      set.clear();
+    }
+  }
+
   _onExtensionSocket(ws) {
     const prev = this.activeExtensionWs;
     // Assign activeExtensionWs BEFORE closing superseded socket (W4 fix)
     this.activeExtensionWs = ws;
     if (prev && prev !== ws) {
+      this._clearPeerRoutes();
       prev.close(1000, 'Superseded by newer extension connection');
     }
 
@@ -538,6 +653,7 @@ class BridgeNode {
     ws.on('close', () => {
       if (ws !== this.activeExtensionWs) return;
       this.activeExtensionWs = null;
+      this._clearPeerRoutes();
       this.localSession.onExtensionOffline();
       for (const peerWs of this.peers) {
         peerWs.sendJson({ type: 'extension_offline' });
@@ -551,6 +667,9 @@ class BridgeNode {
 
   _onPeerSocket(peerWs) {
     this.peers.add(peerWs);
+    const ownedSessions = new Set();
+    this.peerSessions.set(peerWs, ownedSessions);
+
     if (this.activeExtensionWs) {
       peerWs.sendJson({ type: 'extension_online' });
     }
@@ -567,9 +686,51 @@ class BridgeNode {
         peerWs.sendJson({ type: 'pong', ts: msg.ts });
         return;
       }
-      if (msg.sessionId) {
-        this.sessionToPeer.set(msg.sessionId, peerWs);
+      if (typeof msg.sessionId !== 'string' || !msg.sessionId) {
+        peerWs.sendJson({
+          type: 'e2e_error',
+          sessionId: msg.sessionId,
+          code: 'AUTH_FAILED',
+          message: 'Missing or invalid sessionId'
+        });
+        return;
       }
+
+      if (this.localSession.ownsSessionId(msg.sessionId)) {
+        peerWs.sendJson({
+          type: 'e2e_error',
+          sessionId: msg.sessionId,
+          code: 'AUTH_FAILED',
+          message: 'Session ID is owned by HUB'
+        });
+        return;
+      }
+
+      const existingOwner = this.sessionToPeer.get(msg.sessionId);
+      if (existingOwner && existingOwner !== peerWs) {
+        peerWs.sendJson({
+          type: 'e2e_error',
+          sessionId: msg.sessionId,
+          code: 'AUTH_FAILED',
+          message: 'Session ID is owned by another peer'
+        });
+        return;
+      }
+
+      if (!existingOwner) {
+        if (ownedSessions.size >= MAX_SESSIONS_PER_PEER) {
+          peerWs.sendJson({
+            type: 'e2e_error',
+            sessionId: msg.sessionId,
+            code: 'TOO_MANY_SESSIONS',
+            message: `Peer exceeded maximum sessions (${MAX_SESSIONS_PER_PEER})`
+          });
+          return;
+        }
+        this.sessionToPeer.set(msg.sessionId, peerWs);
+        ownedSessions.add(msg.sessionId);
+      }
+
       if (this.activeExtensionWs) {
         this.activeExtensionWs.sendJson(msg);
       } else {
@@ -584,11 +745,16 @@ class BridgeNode {
 
     peerWs.on('close', () => {
       this.peers.delete(peerWs);
-      for (const [sid, owner] of this.sessionToPeer.entries()) {
-        if (owner === peerWs) {
+      this.peerSessions.delete(peerWs);
+      for (const sid of ownedSessions) {
+        if (this.sessionToPeer.get(sid) === peerWs) {
           this.sessionToPeer.delete(sid);
+          if (this.activeExtensionWs) {
+            this.activeExtensionWs.sendJson({ type: 'session_closed', sessionId: sid });
+          }
         }
       }
+      ownedSessions.clear();
     });
 
     peerWs.on('error', () => {
@@ -601,14 +767,6 @@ class BridgeNode {
 
     if (msg.type === 'ping') {
       ws.sendJson({ type: 'pong', ts: msg.ts });
-      return;
-    }
-
-    if (msg.type === 'status_update') {
-      this.localSession.handleMessage(msg);
-      for (const peerWs of this.peers) {
-        peerWs.sendJson(msg);
-      }
       return;
     }
 
@@ -640,17 +798,27 @@ class BridgeNode {
     if (this.stopping) {
       throw makeError('BRIDGE_STOPPED', 'MCP bridge node has been stopped');
     }
+    if (this._startPromise) {
+      await this._startPromise;
+    }
+    if (this.stopping) {
+      throw makeError('BRIDGE_STOPPED', 'MCP bridge node has been stopped');
+    }
     if (this.role === 'port_occupied') {
       throw (
         this.portOccupiedError ||
         makeError('PORT_OCCUPIED_OTHER_APP', `Port ${this.port} is occupied by another application`)
       );
     }
+    if (this._startError) {
+      throw this._startError;
+    }
     return this.localSession.call(method, params);
   }
 
   async stop() {
     this.stopping = true;
+    this._startPromise = null;
     if (this._failoverTimer) {
       clearTimeout(this._failoverTimer);
       this._failoverTimer = null;
@@ -675,6 +843,7 @@ class BridgeNode {
     }
     this.peers.clear();
     this.sessionToPeer.clear();
+    this.peerSessions.clear();
 
     if (this.hubServer) {
       const srv = this.hubServer;

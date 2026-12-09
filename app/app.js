@@ -1115,6 +1115,8 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
 
 // ===== Local MCP Bridge Management =====
 
+let mcpRequestSeq = 0;
+
 function initMcpListeners() {
   if (chrome.runtime && typeof chrome.runtime.getPlatformInfo === 'function') {
     chrome.runtime.getPlatformInfo(info => {
@@ -1127,13 +1129,26 @@ function initMcpListeners() {
 
   if (mcpEnabledCheckbox) {
     mcpEnabledCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpEnabledCheckbox.checked;
+      const reqSeq = ++mcpRequestSeq;
       try {
-        mcpState = await sendMessage({
+        const res = await sendMessage({
           cmd: 'mcp-set-enabled',
           enabled: mcpEnabledCheckbox.checked
         });
-        renderMcpState();
+        if (!res || res.error) {
+          mcpEnabledCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update MCP bridge state');
+          return;
+        }
+        if (reqSeq === mcpRequestSeq) {
+          mcpState = res;
+          renderMcpState();
+        }
       } catch (e) {
+        mcpEnabledCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
         showStatus('error', e.message);
       }
     });
@@ -1141,13 +1156,26 @@ function initMcpListeners() {
 
   if (mcpAllowDeleteCheckbox) {
     mcpAllowDeleteCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpAllowDeleteCheckbox.checked;
+      const reqSeq = ++mcpRequestSeq;
       try {
-        mcpState = await sendMessage({
+        const res = await sendMessage({
           cmd: 'mcp-set-allow-delete',
           allowDelete: mcpAllowDeleteCheckbox.checked
         });
-        renderMcpState();
+        if (!res || res.error) {
+          mcpAllowDeleteCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update source deletion permission');
+          return;
+        }
+        if (reqSeq === mcpRequestSeq) {
+          mcpState = res;
+          renderMcpState();
+        }
       } catch (e) {
+        mcpAllowDeleteCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
         showStatus('error', e.message);
       }
     });
@@ -1155,9 +1183,17 @@ function initMcpListeners() {
 
   if (mcpReconnectBtn) {
     mcpReconnectBtn.addEventListener('click', async () => {
+      const reqSeq = ++mcpRequestSeq;
       try {
-        mcpState = await sendMessage({ cmd: 'mcp-reconnect-now' });
-        renderMcpState();
+        const res = await sendMessage({ cmd: 'mcp-reconnect-now' });
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Reconnect failed');
+          return;
+        }
+        if (reqSeq === mcpRequestSeq) {
+          mcpState = res;
+          renderMcpState();
+        }
       } catch (e) {
         showStatus('error', e.message);
       }
@@ -1168,7 +1204,6 @@ function initMcpListeners() {
     mcpToggleTokenBtn.addEventListener('click', () => {
       mcpTokenVisible = !mcpTokenVisible;
       renderMcpTokenVisibility();
-      renderMcpArtifacts();
     });
   }
 
@@ -1184,9 +1219,17 @@ function initMcpListeners() {
 
   if (mcpRotateTokenBtn) {
     mcpRotateTokenBtn.addEventListener('click', async () => {
+      const reqSeq = ++mcpRequestSeq;
       try {
-        mcpState = await sendMessage({ cmd: 'mcp-rotate-token' });
-        renderMcpState();
+        const res = await sendMessage({ cmd: 'mcp-rotate-token' });
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Token rotation failed');
+          return;
+        }
+        if (reqSeq === mcpRequestSeq) {
+          mcpState = res;
+          renderMcpState();
+        }
         showStatus(
           'success',
           `✓ ${I18n ? I18n.get('mcp_tokenRotated') : 'Token rotated. Previous agent sessions were disconnected.'}`
@@ -1199,15 +1242,27 @@ function initMcpListeners() {
 
   if (mcpSavePortBtn) {
     mcpSavePortBtn.addEventListener('click', async () => {
-      const portVal = parseInt(mcpPortInput.value, 10);
+      const rawPort = String(mcpPortInput ? mcpPortInput.value : '').trim();
+      if (!/^\d+$/.test(rawPort)) {
+        showStatus('error', 'Port must be an integer between 1024 and 65535');
+        return;
+      }
+      const portVal = Number(rawPort);
+      if (!Number.isInteger(portVal) || portVal < 1024 || portVal > 65535) {
+        showStatus('error', 'Port must be an integer between 1024 and 65535');
+        return;
+      }
+      const reqSeq = ++mcpRequestSeq;
       try {
         const res = await sendMessage({ cmd: 'mcp-set-port', port: portVal });
-        if (res.error) {
-          showStatus('error', res.error);
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Failed to update port');
           return;
         }
-        mcpState = res;
-        renderMcpState();
+        if (reqSeq === mcpRequestSeq) {
+          mcpState = res;
+          renderMcpState();
+        }
         showStatus('success', `✓ ${I18n ? I18n.get('mcp_portSaved') : 'Port updated!'}`);
       } catch (e) {
         showStatus('error', e.message);
@@ -1269,8 +1324,10 @@ async function copyTextToClipboard(text, successMsg) {
 }
 
 async function loadMcpSettings() {
+  const reqSeq = ++mcpRequestSeq;
   try {
     const res = await sendMessage({ cmd: 'mcp-get-status' });
+    if (reqSeq !== mcpRequestSeq) return;
     if (res && !res.error) {
       mcpState = res;
       renderMcpState();
@@ -1318,7 +1375,7 @@ function renderMcpTokenVisibility() {
 
 function renderMcpArtifacts() {
   const realArtifacts = buildCurrentMcpArtifacts({ redactToken: false });
-  const previewArtifacts = buildCurrentMcpArtifacts({ redactToken: !mcpTokenVisible });
+  const previewArtifacts = buildCurrentMcpArtifacts({ redactToken: true });
   if (!realArtifacts) return;
 
   if (mcpDownloadMcpbLink) {

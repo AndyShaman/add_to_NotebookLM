@@ -6,17 +6,14 @@ const PROTOCOL_VERSION = 1;
 const DEFAULT_PORT = 18423;
 const DEFAULT_EXTENSION_ID = 'pdkgjccfmjghjelcogecndopngnjhope';
 const MAX_WS_PAYLOAD_BYTES = 4 * 1024 * 1024;
-const MAX_TEXT_SOURCE_BYTES = 2 * 1024 * 1024;
+const MAX_TEXT_SOURCE_BYTES = 2000000;
 const MAX_URL_BATCH = 50;
 const DEFAULT_GET_SOURCE_MAX_CHARS = 100000;
+const MAX_GET_SOURCE_MAX_CHARS = 1000000;
 const MAX_PENDING_PER_SESSION = 32;
 const DEFAULT_RPC_TIMEOUT_MS = 30000;
 const LONG_RPC_TIMEOUT_MS = 55000;
 const COLD_START_WAIT_MS = 35000;
-
-function generateBridgeToken() {
-  return crypto.randomBytes(48).toString('base64url');
-}
 
 function generateNonceHex() {
   return crypto.randomBytes(32).toString('hex');
@@ -32,7 +29,7 @@ function normalizeForCanonicalJson(value) {
   if (Array.isArray(value)) {
     return value.map(item => normalizeForCanonicalJson(item));
   }
-  const sorted = {};
+  const sorted = Object.create(null);
   const keys = Object.keys(value).sort();
   for (const key of keys) {
     if (value[key] !== undefined) {
@@ -65,24 +62,43 @@ function timingSafeEqualHex(a, b) {
 function makeExtProof(token, protocolVersion, sessionId, agentNonce, extNonce) {
   return computeHmacSha384Hex(
     token,
-    `ext:${protocolVersion}:${sessionId}:${agentNonce}:${extNonce}`
+    canonicalJson(['ext', protocolVersion, sessionId, agentNonce, extNonce])
   );
 }
 
 function makeAgentProof(token, protocolVersion, sessionId, agentNonce, extNonce) {
   return computeHmacSha384Hex(
     token,
-    `agent:${protocolVersion}:${sessionId}:${agentNonce}:${extNonce}`
+    canonicalJson(['agent', protocolVersion, sessionId, agentNonce, extNonce])
   );
 }
 
 function deriveSessionKey(token, sessionId, agentNonce, extNonce) {
-  return computeHmacSha384Hex(token, `session:${sessionId}:${agentNonce}:${extNonce}`);
+  return computeHmacSha384Hex(
+    token,
+    canonicalJson(['session', sessionId, agentNonce, extNonce])
+  );
+}
+
+function makeReadyProof(sessionKey, sessionId, protocolVersion, allowDelete) {
+  return computeHmacSha384Hex(
+    sessionKey,
+    canonicalJson(['ready', sessionId, protocolVersion, Boolean(allowDelete)])
+  );
 }
 
 function makeRpcMac(sessionKey, sessionId, seq, id, method, params) {
-  const payload = `${sessionId}:${seq}:${id}:${method}:${canonicalJson(params ?? {})}`;
-  return computeHmacSha384Hex(sessionKey, payload);
+  return computeHmacSha384Hex(
+    sessionKey,
+    canonicalJson(['rpc_req', sessionId, seq, id, method, params ?? {}])
+  );
+}
+
+function makeRpcResponseMac(sessionKey, sessionId, resSeq, id, ok, payload) {
+  return computeHmacSha384Hex(
+    sessionKey,
+    canonicalJson(['rpc_res', sessionId, resSeq, id, Boolean(ok), payload ?? null])
+  );
 }
 
 const TOOL_DEFINITIONS = [
@@ -163,7 +179,8 @@ const TOOL_DEFINITIONS = [
         maxChars: {
           type: 'integer',
           minimum: 1,
-          description: 'Maximum characters to return (default: 100000)'
+          maximum: MAX_GET_SOURCE_MAX_CHARS,
+          description: `Maximum characters to return (default: ${DEFAULT_GET_SOURCE_MAX_CHARS}, max: ${MAX_GET_SOURCE_MAX_CHARS})`
         }
       },
       required: ['notebookId', 'sourceId'],
@@ -263,7 +280,8 @@ const TOOL_DEFINITIONS = [
         sourceIds: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Optional subset of source IDs to scope the answer'
+          minItems: 1,
+          description: 'Optional non-empty subset of source IDs to scope the answer'
         },
         conversationId: {
           type: 'string',
@@ -335,8 +353,14 @@ function validateToolParams(method, params) {
           message: 'notebookId and sourceId must be non-empty strings'
         };
       }
-      if (p.maxChars !== undefined && (!Number.isInteger(p.maxChars) || p.maxChars <= 0)) {
-        return { code: 'INVALID_PARAMS', message: 'maxChars must be a positive integer' };
+      if (
+        p.maxChars !== undefined &&
+        (!Number.isInteger(p.maxChars) || p.maxChars <= 0 || p.maxChars > MAX_GET_SOURCE_MAX_CHARS)
+      ) {
+        return {
+          code: 'INVALID_PARAMS',
+          message: `maxChars must be an integer between 1 and ${MAX_GET_SOURCE_MAX_CHARS}`
+        };
       }
       return null;
 
@@ -412,10 +436,14 @@ function validateToolParams(method, params) {
         return { code: 'INVALID_PARAMS', message: 'question must be a non-empty string' };
       }
       if (p.sourceIds !== undefined) {
-        if (!Array.isArray(p.sourceIds) || !p.sourceIds.every(isNonEmptyString)) {
+        if (
+          !Array.isArray(p.sourceIds) ||
+          p.sourceIds.length === 0 ||
+          !p.sourceIds.every(isNonEmptyString)
+        ) {
           return {
             code: 'INVALID_PARAMS',
-            message: 'sourceIds must be an array of non-empty strings'
+            message: 'sourceIds must be a non-empty array of non-empty strings'
           };
         }
       }
@@ -449,12 +477,12 @@ module.exports = {
   MAX_TEXT_SOURCE_BYTES,
   MAX_URL_BATCH,
   DEFAULT_GET_SOURCE_MAX_CHARS,
+  MAX_GET_SOURCE_MAX_CHARS,
   MAX_PENDING_PER_SESSION,
   DEFAULT_RPC_TIMEOUT_MS,
   LONG_RPC_TIMEOUT_MS,
   COLD_START_WAIT_MS,
   TOOL_DEFINITIONS,
-  generateBridgeToken,
   generateNonceHex,
   canonicalJson,
   computeHmacSha384Hex,
@@ -462,6 +490,8 @@ module.exports = {
   makeExtProof,
   makeAgentProof,
   deriveSessionKey,
+  makeReadyProof,
   makeRpcMac,
+  makeRpcResponseMac,
   validateToolParams
 };

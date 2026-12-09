@@ -21,9 +21,6 @@
     "lib",
     "README.md"
   ],
-  "scripts": {
-    "build:mcpb": "node scripts/build-mcpb.mjs"
-  },
   "keywords": [
     "mcp",
     "model-context-protocol",

@@ -52,9 +52,16 @@ function main() {
   });
 
   let shuttingDown = false;
-  async function shutdown() {
+  async function shutdown({ drainFirst = false } = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
+    if (drainFirst) {
+      try {
+        await stdio.drain(5000);
+      } catch (e) {
+        // ignore
+      }
+    }
     try {
       await stdio.stop();
     } catch (e) {
@@ -65,13 +72,23 @@ function main() {
     } catch (e) {
       // ignore
     }
+    if (process.stdout.writableNeedDrain && !process.stdout.destroyed && !process.stdout.writableEnded) {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 1000);
+        if (typeof timer.unref === 'function') timer.unref();
+        process.stdout.once('drain', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
     process.exit(0);
   }
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
-  process.stdin.on('end', shutdown);
-  process.stdin.on('close', shutdown);
+  process.on('SIGINT', () => shutdown({ drainFirst: false }));
+  process.on('SIGTERM', () => shutdown({ drainFirst: false }));
+  process.stdin.on('end', () => shutdown({ drainFirst: true }));
+  process.stdin.on('close', () => shutdown({ drainFirst: true }));
 
   // Start stdio server immediately so MCP initialize / tools/list respond without delay
   stdio.start();
