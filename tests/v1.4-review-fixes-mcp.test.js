@@ -1445,6 +1445,7 @@ describe('v1.4 Round 1 review regression tests — MCP bridge', () => {
       let uploadCalled = false;
 
       const sandbox = loadBackgroundInVm({
+        storageLocal: { mcpAllowTabPdf: true },
         tabsGetImpl: async tabId => ({ id: tabId, url: currentTabUrl, title: 'Navigated' }),
         printToPdfImpl: async () => {
           // Simulate tab navigating to a disallowed URL during printToPDF

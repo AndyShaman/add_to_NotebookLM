@@ -143,6 +143,7 @@ describe('v1.4 Round 2 verification fixes', () => {
   it('R2-1: add_tab_pdf re-checks last-focused normal window before printToPDF and aborts if focus moved', async () => {
     const { sandbox } = loadBackgroundVm({
       focusedWindowIds: [1, 2],
+      storageLocal: { mcpEnabled: false, mcpAllowDelete: false, mcpAllowTabPdf: true },
       tabById: {
         10: { id: 10, windowId: 1, active: true, url: 'https://example.com/a', title: 'A' },
         20: { id: 20, windowId: 2, active: true, url: 'https://example.com/b', title: 'B' }
