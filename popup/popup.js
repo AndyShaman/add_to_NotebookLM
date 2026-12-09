@@ -365,6 +365,13 @@ async function loadNotebooks() {
     notebooks = [];
     resetSearchInput(true);
     const errorText = t('popup_error', 'Failed to load notebooks');
+    notebookSelect.textContent = '';
+    const errOption = document.createElement('option');
+    errOption.value = '';
+    errOption.disabled = true;
+    errOption.textContent = errorText;
+    notebookSelect.appendChild(errOption);
+    notebookSelect.value = '';
     showStatus('error', errorText);
     syncActionButtons();
   }
@@ -592,14 +599,22 @@ function extractYouTubeUrls(pageType) {
   return [...new Set(urls)].slice(0, 50);
 }
 
-function buildNotebookUrl(notebookId) {
+function buildNotebookUrl(notebookId, authuser = null) {
   const base = `https://notebook.google.com/notebook/${notebookId}`;
-  return selectedAccountIndex > 0 ? `${base}?authuser=${selectedAccountIndex}` : base;
+  const resolvedAuthuser = typeof authuser === 'number' ? authuser : selectedAccountIndex;
+  return resolvedAuthuser > 0 ? `${base}?authuser=${resolvedAuthuser}` : base;
 }
 
 // Show success message with action buttons
-function showSuccessWithActions(notebook, videoCount = null, commentCount = null, videoTitle = null, totalComments = 0) {
-  const notebookUrl = buildNotebookUrl(notebook.id);
+function showSuccessWithActions(
+  notebook,
+  videoCount = null,
+  commentCount = null,
+  videoTitle = null,
+  totalComments = 0,
+  authuser = null
+) {
+  const notebookUrl = buildNotebookUrl(notebook.id, authuser);
   const addedToText = t('popup_addedTo', 'Added to');
   const openNotebookText = t('popup_openNotebook', 'Open Notebook');
 
@@ -950,6 +965,31 @@ async function handleParseComments() {
     return;
   }
 
+  // Request optional host permission for non-www YouTube hosts (e.g. m.youtube.com, youtube.com) inside user click gesture
+  try {
+    const urlObj = new URL(currentTab.url);
+    if (urlObj.origin !== 'https://www.youtube.com') {
+      const originPattern = `${urlObj.origin}/*`;
+      const hasPermission = await chrome.permissions.contains({ origins: [originPattern] });
+      if (!hasPermission) {
+        const granted = await chrome.permissions.request({ origins: [originPattern] });
+        if (!granted) {
+          showStatus(
+            'error',
+            t(
+              'popup_permissionDenied',
+              `Permission for ${urlObj.hostname} is required to parse comments.`
+            )
+          );
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    showStatus('error', e?.message || 'Permission request failed');
+    return;
+  }
+
   // Start parse
   isParseActive = true;
   activeParseNotebookId = notebookId;
@@ -1022,11 +1062,12 @@ function updateParseUI(status) {
     const videoTitle = status.result?.videoTitle || '';
     const targetNotebookId = status.notebookId || activeParseNotebookId || notebookSelect.value;
     activeParseNotebookId = null;
+    const parseAuthuser = status.authuser ?? selectedAccountIndex;
     const notebook =
       notebooks.find(n => n.id === targetNotebookId) ||
       (targetNotebookId ? { id: targetNotebookId, emoji: '📔', name: targetNotebookId } : null);
     if (notebook) {
-      showSuccessWithActions(notebook, null, count, videoTitle, totalComments);
+      showSuccessWithActions(notebook, null, count, videoTitle, totalComments, parseAuthuser);
     } else {
       showStatus('success', `✓ ${count} comments parsed`);
     }

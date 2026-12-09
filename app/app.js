@@ -215,8 +215,11 @@ async function init() {
   }
   const snipeKey = snipeId ? `pendingSnipe_${snipeId}` : 'pendingSnipe';
 
-  // Check for pending URL / links / snipe from context menu or popup
-  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks', snipeKey]);
+  // Check for pending URL / links from context menu or popup
+  const localKeys = snipeId
+    ? ['pendingUrl', 'pendingTitle', 'pendingLinks']
+    : ['pendingUrl', 'pendingTitle', 'pendingLinks', 'pendingSnipe'];
+  const storage = await chrome.storage.local.get(localKeys);
   if (storage.pendingUrl) {
     linksInput.value = storage.pendingUrl;
     updateLinkCount();
@@ -231,8 +234,19 @@ async function init() {
     chrome.storage.local.remove(['pendingLinks']);
   }
 
-  // Check for pending Highlight & Snipe text snippet
-  const loadedSnipe = storage[snipeKey];
+  // Check for pending Highlight & Snipe text snippet (stored in chrome.storage.session; legacy fallback in storage.local)
+  let loadedSnipe = null;
+  if (chrome.storage.session && typeof chrome.storage.session.get === 'function') {
+    try {
+      const sessionStorage = await chrome.storage.session.get([snipeKey]);
+      loadedSnipe = sessionStorage?.[snipeKey] || null;
+    } catch (e) {
+      loadedSnipe = null;
+    }
+  }
+  if (!loadedSnipe && !snipeId && storage.pendingSnipe) {
+    loadedSnipe = storage.pendingSnipe;
+  }
   if (loadedSnipe && loadedSnipe.text) {
     pendingSnipe = loadedSnipe;
     pendingSnipeStorageKey = snipeKey;
@@ -373,8 +387,15 @@ async function loadNotebooks() {
   } catch (error) {
     notebooks = [];
     resetNotebookSearch(true);
-    updateImportButtons();
     const errorText = I18n ? I18n.get('popup_error') : 'Failed to load notebooks';
+    notebookSelect.textContent = '';
+    const errOption = document.createElement('option');
+    errOption.value = '';
+    errOption.disabled = true;
+    errOption.textContent = errorText;
+    notebookSelect.appendChild(errOption);
+    notebookSelect.value = '';
+    updateImportButtons();
     showStatus('error', errorText);
   }
 }
@@ -648,28 +669,32 @@ function updateImportButtons() {
   }
 }
 
-// Import pending Highlight & Snipe snippet into selected notebook
+// Import pending Highlight & Snipe snippet into selected notebook (atomic claim via background)
 async function handleImportPendingSnipe() {
   const notebookId = notebookSelect.value;
   if (!notebookId || !pendingSnipe || isOperationBusy) return;
 
+  const keyToImport = pendingSnipeStorageKey || 'pendingSnipe';
   try {
     isOperationBusy = true;
     updateImportButtons();
     const response = await sendMessage({
-      cmd: 'add-text-source',
-      notebookId,
-      text: pendingSnipe.text,
-      title: pendingSnipe.title
+      cmd: 'import-pending-snipe',
+      snipeKey: keyToImport,
+      notebookId
     });
 
     if (response.error) {
+      if (response.alreadyImported) {
+        pendingSnipe = null;
+        pendingSnipeStorageKey = null;
+        if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+      }
       showStatus('error', response.error);
       return;
     }
 
     await chrome.storage.sync.set({ lastNotebook: notebookId });
-    await chrome.storage.local.remove(pendingSnipeStorageKey || 'pendingSnipe');
     pendingSnipe = null;
     pendingSnipeStorageKey = null;
     if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
@@ -693,7 +718,12 @@ async function handleDismissPendingSnipe() {
   const keyToRemove = pendingSnipeStorageKey || 'pendingSnipe';
   pendingSnipe = null;
   pendingSnipeStorageKey = null;
-  await chrome.storage.local.remove(keyToRemove);
+  if (chrome.storage.session && typeof chrome.storage.session.remove === 'function') {
+    await chrome.storage.session.remove(keyToRemove).catch(() => {});
+  }
+  if (keyToRemove === 'pendingSnipe') {
+    await chrome.storage.local.remove(keyToRemove).catch(() => {});
+  }
   if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
   updateImportButtons();
 }
@@ -1186,6 +1216,8 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
 // ===== Local MCP Bridge Management =====
 
 let mcpRequestSeq = 0;
+let mcpMutationInFlight = 0;
+let mcpMutationEpoch = 0;
 
 function initMcpListeners() {
   if (chrome.runtime && typeof chrome.runtime.getPlatformInfo === 'function') {
@@ -1200,7 +1232,9 @@ function initMcpListeners() {
   if (mcpEnabledCheckbox) {
     mcpEnabledCheckbox.addEventListener('change', async () => {
       const prevChecked = !mcpEnabledCheckbox.checked;
-      const reqSeq = ++mcpRequestSeq;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
       try {
         const res = await sendMessage({
           cmd: 'mcp-set-enabled',
@@ -1212,7 +1246,7 @@ function initMcpListeners() {
           showStatus('error', res?.error || 'Failed to update MCP bridge state');
           return;
         }
-        if (reqSeq === mcpRequestSeq) {
+        if (myMutationEpoch === mcpMutationEpoch) {
           mcpState = res;
           renderMcpState();
         }
@@ -1220,6 +1254,8 @@ function initMcpListeners() {
         mcpEnabledCheckbox.checked = prevChecked;
         if (mcpState) renderMcpState();
         showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
       }
     });
   }
@@ -1227,7 +1263,9 @@ function initMcpListeners() {
   if (mcpAllowDeleteCheckbox) {
     mcpAllowDeleteCheckbox.addEventListener('change', async () => {
       const prevChecked = !mcpAllowDeleteCheckbox.checked;
-      const reqSeq = ++mcpRequestSeq;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
       try {
         const res = await sendMessage({
           cmd: 'mcp-set-allow-delete',
@@ -1239,7 +1277,7 @@ function initMcpListeners() {
           showStatus('error', res?.error || 'Failed to update source deletion permission');
           return;
         }
-        if (reqSeq === mcpRequestSeq) {
+        if (myMutationEpoch === mcpMutationEpoch) {
           mcpState = res;
           renderMcpState();
         }
@@ -1247,25 +1285,31 @@ function initMcpListeners() {
         mcpAllowDeleteCheckbox.checked = prevChecked;
         if (mcpState) renderMcpState();
         showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
       }
     });
   }
 
   if (mcpReconnectBtn) {
     mcpReconnectBtn.addEventListener('click', async () => {
-      const reqSeq = ++mcpRequestSeq;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
       try {
         const res = await sendMessage({ cmd: 'mcp-reconnect-now' });
         if (!res || res.error) {
           showStatus('error', res?.error || 'Reconnect failed');
           return;
         }
-        if (reqSeq === mcpRequestSeq) {
+        if (myMutationEpoch === mcpMutationEpoch) {
           mcpState = res;
           renderMcpState();
         }
       } catch (e) {
         showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
       }
     });
   }
@@ -1289,14 +1333,16 @@ function initMcpListeners() {
 
   if (mcpRotateTokenBtn) {
     mcpRotateTokenBtn.addEventListener('click', async () => {
-      const reqSeq = ++mcpRequestSeq;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
       try {
         const res = await sendMessage({ cmd: 'mcp-rotate-token' });
         if (!res || res.error) {
           showStatus('error', res?.error || 'Token rotation failed');
           return;
         }
-        if (reqSeq === mcpRequestSeq) {
+        if (myMutationEpoch === mcpMutationEpoch) {
           mcpState = res;
           renderMcpState();
         }
@@ -1306,6 +1352,8 @@ function initMcpListeners() {
         );
       } catch (e) {
         showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
       }
     });
   }
@@ -1322,20 +1370,24 @@ function initMcpListeners() {
         showStatus('error', 'Port must be an integer between 1024 and 65535');
         return;
       }
-      const reqSeq = ++mcpRequestSeq;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
       try {
         const res = await sendMessage({ cmd: 'mcp-set-port', port: portVal });
         if (!res || res.error) {
           showStatus('error', res?.error || 'Failed to update port');
           return;
         }
-        if (reqSeq === mcpRequestSeq) {
+        if (myMutationEpoch === mcpMutationEpoch) {
           mcpState = res;
           renderMcpState();
         }
         showStatus('success', `✓ ${I18n ? I18n.get('mcp_portSaved') : 'Port updated!'}`);
       } catch (e) {
         showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
       }
     });
   }
@@ -1394,10 +1446,14 @@ async function copyTextToClipboard(text, successMsg) {
 }
 
 async function loadMcpSettings() {
+  if (mcpMutationInFlight > 0) return;
+  const epochAtStart = mcpMutationEpoch;
   const reqSeq = ++mcpRequestSeq;
   try {
     const res = await sendMessage({ cmd: 'mcp-get-status' });
-    if (reqSeq !== mcpRequestSeq) return;
+    if (mcpMutationEpoch !== epochAtStart || mcpMutationInFlight > 0 || reqSeq !== mcpRequestSeq) {
+      return;
+    }
     if (res && !res.error) {
       mcpState = res;
       renderMcpState();

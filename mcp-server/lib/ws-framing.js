@@ -378,6 +378,8 @@ class WsConnection extends EventEmitter {
     this.closed = false;
     this.closing = false;
     this.readyState = 1;
+    this._closeTimer = null;
+    this._closeCode = null;
     this._bufferedMessages = [];
     this._flushScheduled = false;
     this._initialBuffer =
@@ -396,14 +398,15 @@ class WsConnection extends EventEmitter {
           // ignore
         }
       }
-      this._finalizeClose(1006);
+      this._finalizeClose(this.closing && this._closeCode !== null ? this._closeCode : 1006);
     };
-    this._onCloseBound = () => this._finalizeClose(1006);
+    this._onCloseBound = () =>
+      this._finalizeClose(this.closing && this._closeCode !== null ? this._closeCode : 1006);
     this._onErrorBound = err => {
       if (this.listenerCount('error') > 0) {
         this.emit('error', err);
       }
-      this._finalizeClose(1006);
+      this._finalizeClose(this.closing && this._closeCode !== null ? this._closeCode : 1006);
     };
 
     this.on('newListener', event => {
@@ -483,17 +486,20 @@ class WsConnection extends EventEmitter {
       frames = this.reader.push(chunk);
     } catch (err) {
       const code = err.closeCode || 1002;
-      this.close(code, err.message);
+      if (this.closing) {
+        if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
+          this.socket.destroy();
+        }
+        this._finalizeClose(this._closeCode !== null ? this._closeCode : code);
+      } else {
+        this.close(code, err.message);
+      }
       return;
     }
 
     for (const frame of frames) {
       if (this.closed) break;
-      if (frame.opcode === OPCODES.PING) {
-        this._writeFrame(OPCODES.PONG, frame.payload);
-      } else if (frame.opcode === OPCODES.PONG) {
-        this.emit('pong', frame.payload);
-      } else if (frame.opcode === OPCODES.CLOSE) {
+      if (frame.opcode === OPCODES.CLOSE) {
         let code = 1000;
         if (frame.payload.length >= 2) {
           code = frame.payload.readUInt16BE(0);
@@ -501,6 +507,7 @@ class WsConnection extends EventEmitter {
         if (!this.closing) {
           this.closing = true;
           this.readyState = 2;
+          this._closeCode = code;
           const reply = Buffer.allocUnsafe(2);
           reply.writeUInt16BE(code, 0);
           this._writeFrame(OPCODES.CLOSE, reply);
@@ -515,9 +522,28 @@ class WsConnection extends EventEmitter {
             }
           }, 150);
           if (typeof destroyTimer.unref === 'function') destroyTimer.unref();
+          this._finalizeClose(code);
+        } else {
+          // Reciprocal Close arrived while awaiting close handshake completion
+          try {
+            if (!this.socket.destroyed && typeof this.socket.end === 'function') {
+              this.socket.end();
+            }
+          } catch (e) {
+            // ignore
+          }
+          if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
+            this.socket.destroy();
+          }
+          this._finalizeClose(this._closeCode !== null ? this._closeCode : code);
         }
-        this._finalizeClose(code);
         break;
+      }
+      if (this.closing) continue;
+      if (frame.opcode === OPCODES.PING) {
+        this._writeFrame(OPCODES.PONG, frame.payload);
+      } else if (frame.opcode === OPCODES.PONG) {
+        this.emit('pong', frame.payload);
       } else if (frame.opcode === OPCODES.TEXT) {
         this._emitMessage(frame.payload.toString('utf8'), frame);
       } else if (frame.opcode === OPCODES.BINARY) {
@@ -527,6 +553,7 @@ class WsConnection extends EventEmitter {
   }
 
   sendText(text) {
+    if (this.closing || this.closed) return false;
     return this._writeFrame(OPCODES.TEXT, Buffer.from(String(text), 'utf8'));
   }
 
@@ -535,32 +562,32 @@ class WsConnection extends EventEmitter {
   }
 
   ping(payload = '') {
+    if (this.closing || this.closed) return false;
     return this._writeFrame(OPCODES.PING, Buffer.from(String(payload), 'utf8'));
   }
 
   close(code = 1000, reason = '') {
-    if (this.closed) return;
-    if (!this.closing) {
-      this.closing = true;
-      this.readyState = 2;
-      const reasonBuf = Buffer.from(String(reason || ''), 'utf8').subarray(0, 123);
-      const payload = Buffer.allocUnsafe(2 + reasonBuf.length);
-      payload.writeUInt16BE(code, 0);
-      reasonBuf.copy(payload, 2);
-      this._writeFrame(OPCODES.CLOSE, payload);
-      try {
-        if (typeof this.socket.end === 'function') this.socket.end();
-      } catch (e) {
-        // ignore
-      }
-      const destroyTimer = setTimeout(() => {
-        if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
-          this.socket.destroy();
-        }
-      }, 150);
-      if (typeof destroyTimer.unref === 'function') destroyTimer.unref();
+    if (this.closed || this.closing) return;
+    this.closing = true;
+    this.readyState = 2;
+    this._closeCode = code;
+    const reasonBuf = Buffer.from(String(reason || ''), 'utf8').subarray(0, 123);
+    const payload = Buffer.allocUnsafe(2 + reasonBuf.length);
+    payload.writeUInt16BE(code, 0);
+    reasonBuf.copy(payload, 2);
+    this._writeFrame(OPCODES.CLOSE, payload);
+    if (this.socket.destroyed) {
+      this._finalizeClose(code);
+      return;
     }
-    this._finalizeClose(code);
+    this._closeTimer = setTimeout(() => {
+      this._closeTimer = null;
+      if (!this.socket.destroyed && typeof this.socket.destroy === 'function') {
+        this.socket.destroy();
+      }
+      this._finalizeClose(code);
+    }, 150);
+    if (typeof this._closeTimer.unref === 'function') this._closeTimer.unref();
   }
 
   terminate() {
@@ -572,6 +599,10 @@ class WsConnection extends EventEmitter {
 
   _finalizeClose(code) {
     if (this.closed) return;
+    if (this._closeTimer) {
+      clearTimeout(this._closeTimer);
+      this._closeTimer = null;
+    }
     this.closed = true;
     this.closing = true;
     this.readyState = 3;

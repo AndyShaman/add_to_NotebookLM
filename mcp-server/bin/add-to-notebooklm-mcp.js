@@ -57,7 +57,7 @@ function main() {
     shuttingDown = true;
     if (drainFirst) {
       try {
-        await stdio.drain(5000);
+        await stdio.drain(60000);
       } catch (e) {
         // ignore
       }

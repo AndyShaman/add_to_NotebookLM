@@ -61,9 +61,10 @@ advertising, no analytics and no telemetry.</p>
       and optional MCP bridge preferences (including a locally generated bridge secret) are kept in
       Chrome extension storage. Preferences may be synced by Chrome to your own browser profile,
       while the local MCP bridge secret stays strictly in <code>chrome.storage.local</code> and is
-      never synced. Short-lived working entries — such as chat export preview payloads and
-      5-minute MCP idempotency keys — are stored only in <code>chrome.storage.session</code> and
-      are cleared automatically on expiration or when you close the browser.</li>
+      never synced. Short-lived working entries — 15-minute chat export previews, unsent Highlight
+      &amp; Snipe snippets, and 5-minute hashed MCP idempotency keys (storing a SHA-256 fingerprint,
+      never raw source text) — are kept only in <code>chrome.storage.session</code> and are cleared
+      automatically upon expiration or when Chrome closes.</li>
 </ul>
 
 <h2>Optional Local MCP Bridge</h2>
@@ -110,12 +111,12 @@ sources and notebooks in your Google Notebook); and does not use user data to de
 creditworthiness or for lending purposes.</p>
 
 <h2>Data retention</h2>
-<p>The Extension retains persistent settings (and, if used, the local MCP bridge secret) in Chrome
-extension storage until you rotate/clear them or uninstall the Extension. Short-lived operational
-data in <code>chrome.storage.session</code> (chat export preview payloads and 5-minute MCP
-idempotency keys) is cleared automatically upon expiration or when the browser closes. The
-Extension keeps no permanent copies of pages, PDFs, or comments after they are handed to your
-Google Notebook.</p>
+<p>The Extension retains persistent settings in Chrome extension storage and, if used, the local
+MCP bridge secret in <code>chrome.storage.local</code> until you rotate/clear them or uninstall the
+Extension. Ephemeral operational entries in <code>chrome.storage.session</code> — specifically
+15-minute chat export previews, unsent Highlight &amp; Snipe snippets, and 5-minute hashed MCP
+idempotency keys — are cleared automatically upon expiry or when Chrome closes. The Extension keeps
+no permanent copies of pages, PDFs, or comments after they are handed to your Google Notebook.</p>
 
 <h2>Security</h2>
 <p>All remote network requests go directly from your browser to Google over HTTPS. When the

@@ -41,7 +41,18 @@ async function init() {
     currentPayload = null;
   }
 
+  const EXPORT_PREVIEW_TTL_MS = 15 * 60 * 1000;
   if (!currentPayload) {
+    renderEmpty(previewEl, t('export_notFound', 'Export session not found or expired.'));
+    return;
+  }
+
+  if (
+    typeof currentPayload.createdAt === 'number' &&
+    Date.now() - currentPayload.createdAt > EXPORT_PREVIEW_TTL_MS
+  ) {
+    await chrome.storage.session.remove(id).catch(() => {});
+    currentPayload = null;
     renderEmpty(previewEl, t('export_notFound', 'Export session not found or expired.'));
     return;
   }

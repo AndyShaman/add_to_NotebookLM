@@ -269,10 +269,10 @@ const NotebookLMAPI = {
   },
 
   // Check notebook status (sources loading)
-  async getNotebookStatus(notebookId, tokens = null) {
+  async getNotebookStatus(notebookId, tokens = null, timeoutMs = 30000) {
     let response;
     try {
-      response = await this.rpc('rLM1Ne', [notebookId, null, [2]], `/notebook/${notebookId}`, tokens);
+      response = await this.rpc('rLM1Ne', [notebookId, null, [2]], `/notebook/${notebookId}`, tokens, timeoutMs);
     } catch (e) {
       // Polling only: a failed status call means "not ready yet", not a failed add
       return false;
@@ -281,18 +281,28 @@ const NotebookLMAPI = {
     return !response.includes(`null,\\"${notebookId}`);
   },
 
-  // Wait for sources to be added
-  async waitForSources(notebookId, maxAttempts = 30, tokens = null) {
-    for (let i = 0; i < maxAttempts; i++) {
-      const ready = await this.getNotebookStatus(notebookId, tokens);
+  // Wait for sources to be added (strict wall-clock deadline)
+  async waitForSources(notebookId, maxWaitSeconds = 30, tokens = null) {
+    const maxWaitMs = Math.max(0, Number(maxWaitSeconds) || 0) * 1000;
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+      const remainingBefore = deadline - Date.now();
+      if (remainingBefore <= 0) break;
+      const ready = await this.getNotebookStatus(
+        notebookId,
+        tokens,
+        Math.min(10000, remainingBefore)
+      );
       if (ready) return true;
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      const remainingAfter = deadline - Date.now();
+      if (remainingAfter <= 0) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(1000, remainingAfter)));
     }
     return false;
   },
 
   // Execute RPC call to NotebookLM
-  async rpc(rpcId, params, sourcePath = '/', tokens = null) {
+  async rpc(rpcId, params, sourcePath = '/', tokens = null, timeoutMs = 30000) {
     const activeTokens = tokens || this.tokens || (await this.getTokens());
 
     const url = new URL(`${this.BASE_URL}/_/LabsTailwindUi/data/batchexecute`);
@@ -323,7 +333,7 @@ const NotebookLMAPI = {
         credentials: 'include',
         body: body.toString()
       },
-      30000,
+      Math.max(1000, Number(timeoutMs) || 30000),
       response => {
         if (!response.ok) {
           throw new Error(`RPC call failed: ${response.status}`);
@@ -460,7 +470,12 @@ const NotebookLMAPI = {
     try {
       const parsed = JSON.parse(dataLine);
       const innerData = JSON.parse(parsed[0][2]);
-      if (innerData && Array.isArray(innerData[0]) && innerData[0].length >= 2) {
+      if (
+        innerData &&
+        Array.isArray(innerData[0]) &&
+        innerData[0].length >= 2 &&
+        typeof innerData[0][1] === 'boolean'
+      ) {
         return innerData[0][1]; // true = fresh, false = stale
       }
       return null;
@@ -715,11 +730,14 @@ const NotebookLMAPI = {
 };
 
 // Generate PDF from a tab using Chrome Debugger API
-async function generatePdf(tabId) {
+async function generatePdf(tabId, { beforePrintCheck = null } = {}) {
   let attached = false;
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
     attached = true;
+    if (typeof beforePrintCheck === 'function') {
+      await beforePrintCheck();
+    }
     const result = await chrome.debugger.sendCommand({ tabId }, 'Page.printToPDF', {
       printBackground: true,
       preferCSSPageSize: true
@@ -752,6 +770,7 @@ let parseState = {
   active: false,
   notebookId: null,
   videoId: null,
+  authuser: null,
   progress: { fetched: 0, total: null, phase: 'idle' },
   cancelToken: null,
   error: null,
@@ -770,6 +789,7 @@ async function persistParseState() {
         active: parseState.active,
         notebookId: parseState.notebookId || null,
         videoId: parseState.videoId,
+        authuser: parseState.authuser ?? null,
         progress: parseState.progress,
         error: parseState.error,
         result: parseState.result
@@ -941,6 +961,9 @@ async function handleMessage(request, sender) {
     case 'add-text-source':
       return await addTextSource(params.notebookId, params.text, params.title, tokens);
 
+    case 'import-pending-snipe':
+      return await importPendingSnipe(params.snipeKey, params.notebookId, tokens);
+
     case 'get-current-tab':
       return await getCurrentTab();
 
@@ -992,6 +1015,7 @@ async function handleMessage(request, sender) {
             active: false,
             notebookId: stored.notebookId || null,
             videoId: stored.videoId,
+            authuser: stored.authuser ?? null,
             progress: { ...stored.progress, phase: 'error' },
             error: { code: 'INTERRUPTED', message: 'Parsing was interrupted (service worker restarted)' },
             result: stored.result || null
@@ -1014,6 +1038,7 @@ async function handleMessage(request, sender) {
         active: parseState.active,
         notebookId: parseState.notebookId || null,
         videoId: parseState.videoId,
+        authuser: parseState.authuser,
         progress: parseState.progress,
         error: parseState.error,
         result: parseState.result
@@ -1217,7 +1242,8 @@ async function syncDriveSources(notebookId, tokens = null) {
       try {
         const isFresh = await NotebookLMAPI.checkSourceFreshness(source.id, notebookId, tokens);
         if (isFresh === null) {
-          results.skipped++;
+          // source.canSync is true; null means unexpected/malformed freshness response
+          results.errors++;
         } else if (isFresh === true) {
           results.fresh++;
         } else {
@@ -1484,6 +1510,7 @@ async function doParseComments(notebookId, videoId, tabId, pinnedAuthuser = null
     active: true,
     notebookId,
     videoId,
+    authuser: startAuthuser,
     progress: { fetched: 0, total: null, phase: 'fetching' },
     cancelToken,
     error: null,
@@ -1581,6 +1608,68 @@ async function doParseComments(notebookId, videoId, tabId, pinnedAuthuser = null
   }
 }
 
+const pendingSnipeInFlight = new Set();
+
+// Atomic claim & import of a pending Highlight & Snipe snippet (prevents duplicate imports from duplicated tabs)
+async function importPendingSnipe(snipeKey, notebookId, tokens = null) {
+  const key = typeof snipeKey === 'string' && snipeKey ? snipeKey : 'pendingSnipe';
+  if (!notebookId) {
+    return { error: 'Notebook is required' };
+  }
+  if (pendingSnipeInFlight.has(key)) {
+    return { error: 'Snippet was already imported', alreadyImported: true };
+  }
+  pendingSnipeInFlight.add(key);
+  let snipeData = null;
+  let sourceStorage = 'session';
+  try {
+    let stored = null;
+    if (chrome.storage.session) {
+      const sess = await chrome.storage.session.get(key);
+      if (sess && sess[key]) {
+        stored = sess[key];
+        sourceStorage = 'session';
+        await chrome.storage.session.remove(key);
+      }
+    }
+    if (!stored && key === 'pendingSnipe') {
+      const loc = await chrome.storage.local.get(key);
+      if (loc && loc[key]) {
+        stored = loc[key];
+        sourceStorage = 'local';
+        await chrome.storage.local.remove(key);
+      }
+    }
+    if (!stored || !stored.text) {
+      return { error: 'Snippet was already imported', alreadyImported: true };
+    }
+    snipeData = stored;
+
+    await NotebookLMAPI.addTextSource(notebookId, snipeData.text, snipeData.title, tokens);
+    const authuser = tokens ? tokens.authuser : currentAuthuser;
+    return {
+      success: true,
+      notebookUrl: NotebookLMAPI.getNotebookUrl(notebookId, authuser)
+    };
+  } catch (error) {
+    // Restore snippet on send failure so user can retry
+    if (snipeData) {
+      try {
+        if (sourceStorage === 'session' && chrome.storage.session) {
+          await chrome.storage.session.set({ [key]: snipeData });
+        } else {
+          await chrome.storage.local.set({ [key]: snipeData });
+        }
+      } catch (restoreErr) {
+        // ignore restore error
+      }
+    }
+    return { error: error.message };
+  } finally {
+    pendingSnipeInFlight.delete(key);
+  }
+}
+
 // Handle context menu clicks
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === 'send-to-notebooklm') {
@@ -1632,14 +1721,14 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       }
     }
 
-    // Fallback: preserve snippet under a unique per-snipe key and prune entries older than 24h
+    // Fallback: preserve snippet ephemerally in storage.session under a unique per-snipe key
     const snipeId = `snipe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const storageKey = `pendingSnipe_${snipeId}`;
     const now = Date.now();
     const SNIPE_TTL_MS = 24 * 60 * 60 * 1000;
     try {
-      const allLocal = await chrome.storage.local.get(null);
-      const staleKeys = Object.entries(allLocal || {})
+      const allSession = await chrome.storage.session.get(null);
+      const staleKeys = Object.entries(allSession || {})
         .filter(
           ([k, v]) =>
             k.startsWith('pendingSnipe_') &&
@@ -1647,13 +1736,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         )
         .map(([k]) => k);
       if (staleKeys.length > 0) {
-        await chrome.storage.local.remove(staleKeys);
+        await chrome.storage.session.remove(staleKeys);
       }
     } catch (cleanupErr) {
       // Non-fatal cleanup error
     }
 
-    await chrome.storage.local.set({
+    await chrome.storage.session.set({
       [storageKey]: {
         id: snipeId,
         title: snipe.title,
@@ -1817,17 +1906,35 @@ async function readMcpConfig({ ensureToken = false } = {}) {
   };
 }
 
-async function getMcpAuthContext() {
-  const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-  const authuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
+function assertMcpSessionActive(ctx) {
+  if (ctx?.isRevoked?.()) {
+    throw makeMcpError('SESSION_REVOKED', 'MCP session was revoked');
+  }
+}
+
+async function getMcpAuthContext(ctx = null) {
+  let authuser;
+  if (ctx && ctx.accountKey !== undefined && ctx.accountKey !== null) {
+    const parsed = Number(ctx.accountKey);
+    authuser = Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+  } else {
+    const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    authuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
+  }
   const tokens = await NotebookLMAPI.getTokens(authuser);
   return { authuser, tokens };
 }
 
 const mcpHandlers = {
-  async ping() {
-    const syncStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-    const authuser = NotebookLMRPC.resolveSelectedAccountIndex(syncStorage);
+  async ping(params, ctx = null) {
+    let authuser;
+    if (ctx && ctx.accountKey !== undefined && ctx.accountKey !== null) {
+      const parsed = Number(ctx.accountKey);
+      authuser = Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+    } else {
+      const syncStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+      authuser = NotebookLMRPC.resolveSelectedAccountIndex(syncStorage);
+    }
     const localStorage = await chrome.storage.local.get(['mcpAllowDelete']);
     let hasSession = false;
     try {
@@ -1836,6 +1943,7 @@ const mcpHandlers = {
     } catch (e) {
       hasSession = false;
     }
+    assertMcpSessionActive(ctx);
     return {
       connected: true,
       protocolVersion: McpProtocol.PROTOCOL_VERSION,
@@ -1845,25 +1953,28 @@ const mcpHandlers = {
     };
   },
 
-  async list_notebooks() {
-    const { tokens } = await getMcpAuthContext();
+  async list_notebooks(params, ctx = null) {
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     const notebooks = await NotebookLMAPI.listNotebooks(tokens);
     return { notebooks };
   },
 
-  async create_notebook(params) {
+  async create_notebook(params, ctx = null) {
     if (!params || typeof params.title !== 'string' || !params.title.trim()) {
       throw makeMcpError('INVALID_PARAMS', 'title must be a non-empty string');
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     return await NotebookLMAPI.createNotebook(params.title.trim(), params.emoji || '📔', tokens);
   },
 
-  async get_sources(params) {
+  async get_sources(params, ctx = null) {
     if (!params || typeof params.notebookId !== 'string' || !params.notebookId.trim()) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId is required');
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     const notebook = await NotebookLMAPI.getNotebook(params.notebookId, tokens);
     return {
       notebookId: params.notebookId,
@@ -1872,7 +1983,7 @@ const mcpHandlers = {
     };
   },
 
-  async get_source(params) {
+  async get_source(params, ctx = null) {
     if (!params || !params.notebookId || !params.sourceId) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId and sourceId are required');
     }
@@ -1883,7 +1994,8 @@ const mcpHandlers = {
     ) {
       throw makeMcpError('INVALID_PARAMS', `maxChars must be an integer between 1 and ${maxCap}`);
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     const content = await NotebookLMAPI.getSourceContent(params.notebookId, params.sourceId, tokens);
     const maxChars =
       Number.isInteger(params.maxChars) && params.maxChars > 0
@@ -1901,7 +2013,7 @@ const mcpHandlers = {
     };
   },
 
-  async add_url_source(params) {
+  async add_url_source(params, ctx = null) {
     if (!params || !params.notebookId || !Array.isArray(params.urls) || params.urls.length === 0) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId and non-empty urls array are required');
     }
@@ -1919,9 +2031,10 @@ const mcpHandlers = {
         throw makeMcpError('INVALID_PARAMS', `Unsupported URL scheme: ${parsed.protocol}`);
       }
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     await NotebookLMAPI.addSources(params.notebookId, params.urls, tokens);
-    const ready = await NotebookLMAPI.waitForSources(params.notebookId, 15, tokens);
+    const ready = await NotebookLMAPI.waitForSources(params.notebookId, 12, tokens);
     return {
       success: true,
       notebookId: params.notebookId,
@@ -1931,7 +2044,7 @@ const mcpHandlers = {
     };
   },
 
-  async add_text_source(params) {
+  async add_text_source(params, ctx = null) {
     if (!params || !params.notebookId || !params.title || typeof params.text !== 'string' || !params.text.length) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId, title, and text are required');
     }
@@ -1939,7 +2052,8 @@ const mcpHandlers = {
     if (byteLen > McpProtocol.MAX_TEXT_SOURCE_BYTES) {
       throw makeMcpError('PAYLOAD_TOO_LARGE', `Text source exceeds ${McpProtocol.MAX_TEXT_SOURCE_BYTES} byte limit`);
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     await NotebookLMAPI.addTextSource(params.notebookId, params.text, params.title, tokens);
     return {
       success: true,
@@ -1948,7 +2062,7 @@ const mcpHandlers = {
     };
   },
 
-  async add_tab_pdf(params) {
+  async add_tab_pdf(params, ctx = null) {
     if (!params || !params.notebookId) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId is required');
     }
@@ -1972,15 +2086,34 @@ const mcpHandlers = {
       throw makeMcpError('CAPTURE_IN_PROGRESS', 'PDF capture is already running for the active tab');
     }
 
+    const verifyFocusedTab = async phase => {
+      const focusedWin = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+      const freshTab = await chrome.tabs.get(tab.id);
+      if (
+        !focusedWin ||
+        focusedWin.id !== win.id ||
+        !freshTab ||
+        freshTab.active === false ||
+        (freshTab.windowId !== undefined && freshTab.windowId !== focusedWin.id)
+      ) {
+        throw makeMcpError(
+          'WINDOW_FOCUS_CHANGED',
+          `Active window or tab focus changed ${phase} PDF capture`
+        );
+      }
+      assertAllowedPdfTab(freshTab, focusedWin.id);
+      return freshTab;
+    };
+
     mcpPdfCaptureInFlight.add(tab.id);
     let navigatedDuringCapture = false;
     let onTabUpdated = null;
     try {
-      const { tokens } = await getMcpAuthContext();
+      const { tokens } = await getMcpAuthContext(ctx);
+      assertMcpSessionActive(ctx);
 
-      // Re-verify active tab right before attaching debugger and printing to PDF
-      const freshTabBefore = await chrome.tabs.get(tab.id);
-      assertAllowedPdfTab(freshTabBefore, win.id);
+      // Re-verify last-focused normal window and active tab right before attaching debugger
+      const freshTabBefore = await verifyFocusedTab('before');
       if (freshTabBefore.url !== tab.url) {
         throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated before PDF capture');
       }
@@ -2001,18 +2134,32 @@ const mcpHandlers = {
         chrome.tabs.onUpdated.addListener(onTabUpdated);
       }
 
-      const pdfBase64 = await generatePdf(tab.id);
+      const pdfBase64 = await generatePdf(tab.id, {
+        beforePrintCheck: async () => {
+          assertMcpSessionActive(ctx);
+          if (navigatedDuringCapture) {
+            throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated before PDF capture');
+          }
+          const prePrintTab = await verifyFocusedTab('before');
+          if (prePrintTab.url !== capturedUrl) {
+            throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated before PDF capture');
+          }
+        }
+      });
+
+      assertMcpSessionActive(ctx);
 
       if (navigatedDuringCapture) {
         throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated during PDF capture');
       }
 
-      // Re-verify tab URL and disallowed-host rules right after Page.printToPDF before uploading
-      const freshTabAfter = await chrome.tabs.get(tab.id);
-      assertAllowedPdfTab(freshTabAfter, win.id);
+      // Re-verify last-focused window, active tab, and URL right after Page.printToPDF before uploading
+      const freshTabAfter = await verifyFocusedTab('after');
       if (freshTabAfter.url !== capturedUrl) {
         throw makeMcpError('TAB_NAVIGATED', 'Active tab navigated during PDF capture');
       }
+
+      assertMcpSessionActive(ctx);
 
       const filename =
         (capturedTitle || 'page').replace(/[^a-zA-Z0-9а-яА-ЯёЁ _\-\.]/g, '').substring(0, 100) + '.pdf';
@@ -2036,7 +2183,7 @@ const mcpHandlers = {
     }
   },
 
-  async ask_notebook(params) {
+  async ask_notebook(params, ctx = null) {
     if (!params || !params.notebookId || !params.question) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId and question are required');
     }
@@ -2049,7 +2196,8 @@ const mcpHandlers = {
         throw makeMcpError('INVALID_PARAMS', 'sourceIds must be a non-empty array of non-empty strings');
       }
     }
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     const res = await NotebookLMAPI.askNotebook(params.notebookId, params.question, {
       sourceIds: Array.isArray(params.sourceIds) ? params.sourceIds : null,
       conversationId: params.conversationId || null,
@@ -2067,7 +2215,7 @@ const mcpHandlers = {
     };
   },
 
-  async delete_sources(params) {
+  async delete_sources(params, ctx = null) {
     if (!params || !params.notebookId || !Array.isArray(params.sourceIds)) {
       throw makeMcpError('INVALID_PARAMS', 'notebookId and sourceIds are required');
     }
@@ -2079,13 +2227,15 @@ const mcpHandlers = {
       return { deletedCount: 0, remainingCount: 0 };
     }
 
-    const { tokens } = await getMcpAuthContext();
+    const { tokens } = await getMcpAuthContext(ctx);
+    assertMcpSessionActive(ctx);
     let deletedCount = 0;
     let failedCount = 0;
 
     for (let i = 0; i < params.sourceIds.length; i += MCP_DELETE_BATCH_SIZE) {
       // Live check right before sending each batch RPC (no async gap after check)
       const localNow = await chrome.storage.local.get(['mcpAllowDelete']);
+      assertMcpSessionActive(ctx);
       if (localNow.mcpAllowDelete !== true) {
         if (deletedCount === 0 && failedCount === 0) {
           throw makeMcpError('DELETE_DISABLED', 'Source deletion is disabled in extension settings');
@@ -2122,6 +2272,7 @@ const mcpHandlers = {
     return result;
   }
 };
+globalThis.mcpHandlers = mcpHandlers;
 
 async function _ensureMcpBridgeUnlocked() {
   const cfg = await readMcpConfig({ ensureToken: false });
@@ -2159,7 +2310,7 @@ async function _ensureMcpBridgeUnlocked() {
       },
       getAccountKey: async () => {
         const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-        return String(NotebookLMRPC.resolveSelectedAccountIndex(storage));
+        return NotebookLMRPC.resolveSelectedAccountIndex(storage);
       },
       handlers: mcpHandlers,
       idempotencyStore: mcpIdempotencyStore,

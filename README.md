@@ -129,9 +129,9 @@ PDF capture uses Chrome's debugger API to print the page you chose. While it cap
 
 - **Connect Google NotebookLM (Gemini Notebook) to Claude Desktop, Cursor, VS Code, or Claude Code via MCP without extracting browser cookies:** enable the optional Local MCP Bridge in the extension's *AI Agents / MCP* tab, copy the 384-bit bridge token, and install the `.mcpb` bundle in Claude Desktop or click the 1-click Cursor / VS Code link (or run `npx -y add-to-notebooklm-mcp`). The bridge reuses your live signed-in Chrome session strictly over `127.0.0.1` with zero external servers.
 - **Export a NotebookLM chat to Markdown or PDF with citations:** open any notebook on `notebook.google.com` and click *Export MD* or *Export PDF* in the chat toolbar to download clean Markdown or print-ready PDF with resolved source citations.
-- **Save a NotebookLM answer or full chat as a reusable source:** click *Save as Source* under any assistant answer (or *Save Chat* in the toolbar) and pick the current notebook or another notebook.
+- **Save a NotebookLM answer or full chat as a reusable source:** click *Save to Source* under any assistant answer (or *Save Chat* in the toolbar) and pick the current notebook or another notebook.
 - **Copy sources between NotebookLM notebooks:** select sources in the Sources panel and click *Copy* — web links, YouTube videos, and Google Drive files (Docs, Sheets, Slides) copy natively, while local PDFs copy as extracted text with a clear preview warning.
-- **Import YouTube Shorts, playlists, channels, or viewer comments into NotebookLM:** open the video, Short, playlist, or channel, click the extension icon, pick a notebook (with instant search), and click *Add* or *Parse Comments*.
+- **Import YouTube Shorts, playlists, channels, or viewer comments into NotebookLM:** open a YouTube video, Short, playlist, or channel, click the extension icon, pick a notebook (with instant search), and click *Add* — or click *Parse Comments* on YouTube videos and Shorts (not playlist or channel pages) to import viewer discussions.
 - **Highlight & Snipe text from any webpage:** select text on any site, right-click, and choose *Save selection to Gemini Notebook (NotebookLM)* to import it as a structured Markdown source with page title, URL, and date.
 
 ## Support
@@ -264,9 +264,9 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 
 - **Подключить Google NotebookLM (Gemini Notebook) к Claude Desktop, Cursor, VS Code или Claude Code по MCP без выгрузки cookies:** включите локальный MCP-мост на вкладке *AI-агенты / MCP*, скопируйте 384-битный токен и установите пакет `.mcpb` в Claude Desktop или нажмите кнопку установки в 1 клик для Cursor / VS Code (либо `npx -y add-to-notebooklm-mcp`). Мост использует вашу живую сессию Chrome строго по `127.0.0.1` без сторонних серверов.
 - **Экспортировать чат NotebookLM в Markdown или PDF с цитатами:** откройте любой блокнот на `notebook.google.com` и нажмите *Экспорт MD* или *Экспорт PDF* в панели чата.
-- **Сохранить ответ или весь чат как источник:** нажмите *В источник* под нужным ответом (или *Чат → источник* в панели чата) и выберите текущий или другой блокнот.
+- **Сохранить ответ или весь чат как источник:** нажмите *В источники* под нужным ответом (или *Чат → источник* в панели чата) и выберите текущий или другой блокнот.
 - **Перенести источники между блокнотами NotebookLM:** отметьте нужные источники в панели «Источники» и нажмите *Копировать* — веб-ссылки, YouTube и файлы Google Drive (Docs, Sheets, Slides) копируются нативно, локальные PDF — как извлечённый текст с предупреждением.
-- **Импортировать YouTube Shorts, плейлисты, каналы и комментарии зрителей в NotebookLM:** откройте видео, Short, плейлист или канал, нажмите иконку расширения, найдите нужный блокнот через поиск и выберите *Добавить* или *Парсить комментарии*.
+- **Импортировать YouTube Shorts, плейлисты, каналы и комментарии зрителей в NotebookLM:** откройте видео, Short, плейлист или канал, нажмите иконку расширения, найдите нужный блокнот через поиск и нажмите *Добавить* — либо нажмите *Парсить комментарии* на странице отдельного видео или Short (не на странице плейлиста или канала), чтобы импортировать обсуждения зрителей.
 - **Быстро сохранить фрагмент текста с любого сайта (Highlight & Snipe):** выделите текст на странице, нажмите ПКМ и выберите отправку в Gemini Notebook (NotebookLM) как Markdown-источник с заголовком, ссылкой и датой.
 
 ### Поддержать проект

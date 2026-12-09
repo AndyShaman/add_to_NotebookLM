@@ -275,6 +275,7 @@
     let sources = [];
     let turns = [];
     let partialNotice = false;
+    let rpcHasIncompleteAssistant = false;
 
     try {
       const rpcData = await sendBgMessage({ cmd: 'get-chat-history', notebookId });
@@ -285,6 +286,13 @@
         t => t && typeof t.text === 'string' && t.text.trim().length > 0
       );
       if (hasNonEmptyTurn) {
+        const hasEmptyAssistant = rpcTurns.some(
+          t => t && t.role === 'assistant' && (!t.text || !String(t.text).trim())
+        );
+        const hasNonEmptyAssistant = rpcTurns.some(
+          t => t && t.role === 'assistant' && typeof t.text === 'string' && t.text.trim().length > 0
+        );
+        rpcHasIncompleteAssistant = hasEmptyAssistant || !hasNonEmptyAssistant;
         turns = rpcTurns;
         if (rpcData.truncated) {
           partialNotice = true;
@@ -297,6 +305,29 @@
     if (turns.length === 0) {
       turns = extractChatTurnsFromDOM();
       if (turns.length > 0) {
+        partialNotice = true;
+      }
+    } else if (rpcHasIncompleteAssistant) {
+      const domTurns = extractChatTurnsFromDOM();
+      const domAssistants = domTurns.filter(
+        t => t && t.role === 'assistant' && typeof t.text === 'string' && t.text.trim().length > 0
+      );
+      if (domAssistants.length > 0) {
+        const rpcAssistants = turns.filter(t => t && t.role === 'assistant');
+        if (rpcAssistants.length === domAssistants.length) {
+          let aIdx = 0;
+          turns = turns.map(t => {
+            if (t && t.role === 'assistant') {
+              const domA = domAssistants[aIdx++];
+              if (!t.text || !String(t.text).trim()) {
+                return { ...t, text: domA.text };
+              }
+            }
+            return t;
+          });
+        } else {
+          turns = domTurns;
+        }
         partialNotice = true;
       }
     }
@@ -1576,8 +1607,11 @@
             const prefix = normDom.slice(0, 120);
             const suffix = normDom.length > 80 ? normDom.slice(-80) : normDom;
             const psMatches = assistantTurns.filter(x => {
-              const normRpc = normalizeMatchText(x.turn.text);
-              return normRpc.includes(prefix) && normRpc.includes(suffix);
+              const normTurn = normalizeMatchText(x.turn.text);
+              if (normTurn.length < normDom.length * 0.7 || normTurn.length > normDom.length * 1.4) {
+                return false;
+              }
+              return normTurn.startsWith(prefix) && normTurn.endsWith(suffix);
             });
             if (psMatches.length === 1) {
               matched = psMatches[0];
@@ -1677,6 +1711,8 @@
       attributes: true,
       attributeFilter: ['class', 'aria-checked']
     });
+    updateButtonVisibility();
+    setupSyncButton();
   }
 
   function startObservers() {

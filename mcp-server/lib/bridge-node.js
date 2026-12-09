@@ -732,7 +732,15 @@ class BridgeNode {
       }
 
       if (this.activeExtensionWs) {
-        this.activeExtensionWs.sendJson(msg);
+        const sent = this.activeExtensionWs.sendJson(msg);
+        if (!sent) {
+          peerWs.sendJson({
+            type: 'e2e_error',
+            sessionId: msg.sessionId,
+            code: 'TRANSPORT_OVERLOADED',
+            message: 'Extension transport write buffer overloaded'
+          });
+        }
       } else {
         peerWs.sendJson({
           type: 'e2e_error',
@@ -777,7 +785,10 @@ class BridgeNode {
       }
       const peerWs = this.sessionToPeer.get(msg.sessionId);
       if (peerWs) {
-        peerWs.sendJson(msg);
+        const sent = peerWs.sendJson(msg);
+        if (!sent) {
+          peerWs.close(1008, 'Write buffer overloaded');
+        }
       }
     }
   }

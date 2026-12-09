@@ -29,6 +29,8 @@ class McpStdioServer {
     this._bufferBytes = 0;
     this._discardingOverflow = false;
     this._running = false;
+    this._outputBackpressured = false;
+    this._onOutputDrainBound = null;
     this._inFlight = new Set();
     this._drainWaiters = [];
     this._onDataBound = chunk => this._onData(chunk);
@@ -50,6 +52,13 @@ class McpStdioServer {
     this._running = false;
     this.input.removeListener('data', this._onDataBound);
     this.input.removeListener('end', this._onEndBound);
+    if (this._onOutputDrainBound && this.output) {
+      this.output.removeListener('drain', this._onOutputDrainBound);
+      this.output.removeListener('close', this._onOutputDrainBound);
+      this.output.removeListener('error', this._onOutputDrainBound);
+      this._onOutputDrainBound = null;
+    }
+    this._outputBackpressured = false;
   }
 
   async drain(timeoutMs = 5000) {
@@ -97,7 +106,27 @@ class McpStdioServer {
   _writeMessage(msg) {
     if (!this.output || this.output.writableEnded || this.output.destroyed) return false;
     try {
-      this.output.write(`${JSON.stringify(msg)}\n`);
+      const ok = this.output.write(`${JSON.stringify(msg)}\n`);
+      if (!ok && !this._outputBackpressured && this._running) {
+        this._outputBackpressured = true;
+        if (typeof this.input?.pause === 'function') {
+          this.input.pause();
+        }
+        const onDrain = () => {
+          this._outputBackpressured = false;
+          this._onOutputDrainBound = null;
+          this.output.removeListener('drain', onDrain);
+          this.output.removeListener('close', onDrain);
+          this.output.removeListener('error', onDrain);
+          if (this._running && typeof this.input?.resume === 'function') {
+            this.input.resume();
+          }
+        };
+        this._onOutputDrainBound = onDrain;
+        this.output.once('drain', onDrain);
+        this.output.once('close', onDrain);
+        this.output.once('error', onDrain);
+      }
       return true;
     } catch (e) {
       return false;
@@ -244,13 +273,11 @@ class McpStdioServer {
     const isNotification = id === undefined;
 
     if (typeof method !== 'string' || !method) {
-      if (!isNotification) {
-        this._writeMessage({
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32600, message: 'Invalid Request: missing method' }
-        });
-      }
+      this._writeMessage({
+        jsonrpc: '2.0',
+        id: id !== undefined ? id : null,
+        error: { code: -32600, message: 'Invalid Request: missing method' }
+      });
       return;
     }
 
