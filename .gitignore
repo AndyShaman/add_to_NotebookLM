@@ -6,6 +6,8 @@ task.md
 
 # Internal documentation (Claude Code context)
 docs/
+docs/handoff-*
+docs/archive/handoffs/
 CLAUDE.md
 RESUME_CONTEXT.md
 
