@@ -25,11 +25,14 @@ let themeToggle;
 // State
 let notebooks = [];
 let accounts = [];
+let selectedAccountIndex = 0;
 let allTabs = [];
 let selectedTabs = new Set();
 let currentTab = 'links';
 let notebookPicker = null;
 let pendingSnipe = null;
+let pendingSnipeStorageKey = null;
+let isOperationBusy = false;
 let mcpState = null;
 let mcpPlatformOs = 'mac';
 let mcpTokenVisible = false;
@@ -201,8 +204,19 @@ async function init() {
   applyHashTab();
   window.addEventListener('hashchange', applyHashTab);
 
+  // Resolve per-snipe storage key from ?snipeId= (with legacy pendingSnipe fallback when no snipeId)
+  let snipeId = null;
+  if (typeof location !== 'undefined' && location.search) {
+    try {
+      snipeId = new URL(location.search, 'https://localhost').searchParams.get('snipeId');
+    } catch (e) {
+      snipeId = null;
+    }
+  }
+  const snipeKey = snipeId ? `pendingSnipe_${snipeId}` : 'pendingSnipe';
+
   // Check for pending URL / links / snipe from context menu or popup
-  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks', 'pendingSnipe']);
+  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks', snipeKey]);
   if (storage.pendingUrl) {
     linksInput.value = storage.pendingUrl;
     updateLinkCount();
@@ -218,13 +232,23 @@ async function init() {
   }
 
   // Check for pending Highlight & Snipe text snippet
-  if (storage.pendingSnipe && storage.pendingSnipe.text) {
-    pendingSnipe = storage.pendingSnipe;
+  const loadedSnipe = storage[snipeKey];
+  if (loadedSnipe && loadedSnipe.text) {
+    pendingSnipe = loadedSnipe;
+    pendingSnipeStorageKey = snipeKey;
     if (pendingSnipeCard) {
       pendingSnipeTitle.textContent = pendingSnipe.title || '';
       pendingSnipePreview.textContent = pendingSnipe.text;
       pendingSnipeCard.classList.remove('hidden');
     }
+  }
+
+  // Load saved account index for fallback notebook URLs
+  try {
+    const acctSync = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    selectedAccountIndex = acctSync.selectedAccount ?? acctSync.selected_account ?? 0;
+  } catch (e) {
+    selectedAccountIndex = 0;
   }
 
   // Load data
@@ -276,18 +300,40 @@ function switchTab(tabName) {
   }
 }
 
+function resetNotebookSearch(disabled) {
+  if (notebookSearch) {
+    notebookSearch.value = '';
+    notebookSearch.disabled = Boolean(disabled);
+  }
+  if (notebookSearchClear) {
+    notebookSearchClear.classList.add('hidden');
+  }
+  if (notebookSearchCount) {
+    notebookSearchCount.textContent = '';
+    notebookSearchCount.classList.add('hidden');
+  }
+}
+
+function buildAppNotebookUrl(notebookId) {
+  const base = `https://notebook.google.com/notebook/${notebookId}`;
+  return selectedAccountIndex > 0 ? `${base}?authuser=${selectedAccountIndex}` : base;
+}
+
 // Load notebooks
 async function loadNotebooks() {
   try {
     const response = await sendMessage({ cmd: 'list-notebooks' });
 
     if (response.error) {
+      notebooks = [];
+      resetNotebookSearch(true);
       const loginText = I18n ? I18n.get('popup_loginRequired') : 'Login to NotebookLM first';
       notebookSelect.textContent = '';
       const loginOption = document.createElement('option');
       loginOption.value = '';
       loginOption.textContent = loginText;
       notebookSelect.appendChild(loginOption);
+      updateImportButtons();
       showStatus('error', response.error);
       return;
     }
@@ -301,14 +347,17 @@ async function loadNotebooks() {
     // Populate select
     notebookSelect.textContent = '';
     if (notebooks.length === 0) {
+      resetNotebookSearch(true);
       const noNotebooksText = I18n ? I18n.get('popup_noNotebooks') : 'No notebooks found';
       const emptyOption = document.createElement('option');
       emptyOption.value = '';
       emptyOption.textContent = noNotebooksText;
       notebookSelect.appendChild(emptyOption);
     } else if (notebookPicker) {
+      if (notebookSearch) notebookSearch.disabled = false;
       notebookPicker.refresh(lastNotebook);
     } else {
+      if (notebookSearch) notebookSearch.disabled = false;
       const sourcesText = I18n ? I18n.get('common_sources') : 'sources';
       notebooks.forEach(nb => {
         const option = document.createElement('option');
@@ -322,6 +371,9 @@ async function loadNotebooks() {
     updateImportButtons();
 
   } catch (error) {
+    notebooks = [];
+    resetNotebookSearch(true);
+    updateImportButtons();
     const errorText = I18n ? I18n.get('popup_error') : 'Failed to load notebooks';
     showStatus('error', errorText);
   }
@@ -585,24 +637,25 @@ function updateImportButtons() {
   const importLinksText = I18n ? I18n.get('bulk_importLinks') : 'Import Links';
   const importTabsText = I18n ? I18n.get('bulk_importTabs') : 'Import Selected Tabs';
 
-  importLinksBtn.disabled = !hasNotebook || links.length === 0;
+  importLinksBtn.disabled = isOperationBusy || !hasNotebook || links.length === 0;
   importLinksBtn.textContent = `📦 ${importLinksText} (${links.length})`;
 
-  importTabsBtn.disabled = !hasNotebook || selectedTabs.size === 0;
+  importTabsBtn.disabled = isOperationBusy || !hasNotebook || selectedTabs.size === 0;
   importTabsBtn.textContent = `📦 ${importTabsText} (${selectedTabs.size})`;
 
   if (importSnipeBtn) {
-    importSnipeBtn.disabled = !hasNotebook || !pendingSnipe;
+    importSnipeBtn.disabled = isOperationBusy || !hasNotebook || !pendingSnipe;
   }
 }
 
 // Import pending Highlight & Snipe snippet into selected notebook
 async function handleImportPendingSnipe() {
   const notebookId = notebookSelect.value;
-  if (!notebookId || !pendingSnipe) return;
+  if (!notebookId || !pendingSnipe || isOperationBusy) return;
 
   try {
-    importSnipeBtn.disabled = true;
+    isOperationBusy = true;
+    updateImportButtons();
     const response = await sendMessage({
       cmd: 'add-text-source',
       notebookId,
@@ -612,32 +665,37 @@ async function handleImportPendingSnipe() {
 
     if (response.error) {
       showStatus('error', response.error);
-      importSnipeBtn.disabled = false;
       return;
     }
 
     await chrome.storage.sync.set({ lastNotebook: notebookId });
-    await chrome.storage.local.remove('pendingSnipe');
+    await chrome.storage.local.remove(pendingSnipeStorageKey || 'pendingSnipe');
     pendingSnipe = null;
+    pendingSnipeStorageKey = null;
     if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
 
-    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
+    const notebookUrl = response.notebookUrl || buildAppNotebookUrl(notebookId);
     const successText = I18n ? I18n.get('popup_success') : 'Added successfully!';
     const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
-    showStatus('success', `✓ ${successText}<br><a href="${notebookUrl}" target="_blank">${openText} →</a>`);
+    showStatus('success', `✓ ${successText}`, { url: notebookUrl, text: `${openText} →` });
     await recordImportSuccess();
     await loadNotebooks();
   } catch (error) {
     showStatus('error', error.message);
-    importSnipeBtn.disabled = false;
+  } finally {
+    isOperationBusy = false;
+    updateImportButtons();
   }
 }
 
 // Dismiss pending Highlight & Snipe snippet
 async function handleDismissPendingSnipe() {
+  const keyToRemove = pendingSnipeStorageKey || 'pendingSnipe';
   pendingSnipe = null;
-  await chrome.storage.local.remove('pendingSnipe');
+  pendingSnipeStorageKey = null;
+  await chrome.storage.local.remove(keyToRemove);
   if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+  updateImportButtons();
 }
 
 // Handle new notebook creation
@@ -701,10 +759,11 @@ async function handleImportTabs() {
 
 // Import URLs to notebook
 async function importUrls(notebookId, urls) {
+  if (isOperationBusy) return;
   try {
     // Disable buttons
-    importLinksBtn.disabled = true;
-    importTabsBtn.disabled = true;
+    isOperationBusy = true;
+    updateImportButtons();
 
     // Show progress
     showProgress(0, urls.length);
@@ -714,6 +773,7 @@ async function importUrls(notebookId, urls) {
     const batchSize = 10;
     let imported = 0;
     let failed = 0;
+    let resolvedNotebookUrl = null;
 
     for (let i = 0; i < urls.length; i += batchSize) {
       const batch = urls.slice(i, i + batchSize);
@@ -729,6 +789,9 @@ async function importUrls(notebookId, urls) {
           failed += batch.length;
         } else {
           imported += batch.length;
+          if (response.notebookUrl) {
+            resolvedNotebookUrl = response.notebookUrl;
+          }
         }
       } catch (error) {
         failed += batch.length;
@@ -743,16 +806,15 @@ async function importUrls(notebookId, urls) {
     // Show result
     hideProgress();
 
-    const notebook = notebooks.find(n => n.id === notebookId);
-    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
+    const notebookUrl = resolvedNotebookUrl || buildAppNotebookUrl(notebookId);
     const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
 
     if (failed === 0) {
       const successText = I18n ? I18n.get('popup_success') : 'Successfully imported!';
-      showStatus('success', `
-        ✓ ${successText} (${imported})
-        <br><a href="${notebookUrl}" target="_blank">${openText} →</a>
-      `);
+      showStatus('success', `✓ ${successText} (${imported})`, {
+        url: notebookUrl,
+        text: `${openText} →`
+      });
       await recordImportSuccess();
 
       // Clear inputs
@@ -764,10 +826,10 @@ async function importUrls(notebookId, urls) {
         renderTabs();
       }
     } else if (imported > 0) {
-      showStatus('info', `
-        ${imported} OK, ${failed} failed.
-        <br><a href="${notebookUrl}" target="_blank">${openText} →</a>
-      `);
+      showStatus('info', `${imported} OK, ${failed} failed.`, {
+        url: notebookUrl,
+        text: `${openText} →`
+      });
     } else {
       const errorText = I18n ? I18n.get('popup_error') : 'Failed to import items. Please try again.';
       showStatus('error', errorText);
@@ -781,6 +843,7 @@ async function importUrls(notebookId, urls) {
     const errorText = I18n ? I18n.get('popup_error') : 'Import failed';
     showStatus('error', errorText + ': ' + error.message);
   } finally {
+    isOperationBusy = false;
     updateImportButtons();
   }
 }
@@ -805,9 +868,9 @@ function hideProgress() {
   progressFill.style.width = '0%';
 }
 
-// Show status message
+// Show status message (never parses HTML; optional explicit http(s) link via DOM APIs only)
 let statusTimeout = null;
-function showStatus(type, message) {
+function showStatus(type, message, link = null) {
   // Clear any existing timeout
   if (statusTimeout) {
     clearTimeout(statusTimeout);
@@ -816,26 +879,24 @@ function showStatus(type, message) {
 
   statusDiv.className = `status visible ${type}`;
   statusDiv.textContent = '';
-  // For messages with HTML links, parse safely
-  if (message.includes('<a ')) {
-    const temp = document.createElement('template');
-    temp.innerHTML = message;
-    // Only allow text nodes and <a>/<br> elements
-    for (const node of temp.content.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        statusDiv.appendChild(document.createTextNode(node.textContent));
-      } else if (node.nodeName === 'A') {
-        const a = document.createElement('a');
-        a.href = node.getAttribute('href');
-        a.target = '_blank';
-        a.textContent = node.textContent;
-        statusDiv.appendChild(a);
-      } else if (node.nodeName === 'BR') {
-        statusDiv.appendChild(document.createElement('br'));
-      }
-    }
+
+  const text = String(message ?? '');
+  if (
+    type !== 'error' &&
+    link &&
+    typeof link.url === 'string' &&
+    /^https?:\/\//i.test(link.url.trim())
+  ) {
+    statusDiv.appendChild(document.createTextNode(text));
+    statusDiv.appendChild(document.createElement('br'));
+    const a = document.createElement('a');
+    a.href = link.url.trim();
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = String(link.text || link.url);
+    statusDiv.appendChild(a);
   } else {
-    statusDiv.textContent = message;
+    statusDiv.textContent = text;
   }
 
   // Auto-hide after 5 seconds for success/info messages
@@ -892,6 +953,7 @@ async function loadSettings() {
     const response = await sendMessage({ cmd: 'list-accounts' });
     accounts = response.accounts || [];
     const selectedAccount = await resolveSelectedAccount(accounts);
+    selectedAccountIndex = selectedAccount;
 
     // Populate account selector
     if (settingsAccountSelect) {
@@ -978,8 +1040,12 @@ async function handleLanguageChange() {
 // Indexes saved before the authuser fix came from a filtered list, so they can
 // point at a different account now — the email is the source of truth.
 async function resolveSelectedAccount(accountList) {
-  const storage = await chrome.storage.sync.get(['selectedAccount', 'selectedAccountEmail']);
-  const savedIndex = storage.selectedAccount ?? 0;
+  const storage = await chrome.storage.sync.get([
+    'selectedAccount',
+    'selected_account',
+    'selectedAccountEmail'
+  ]);
+  const savedIndex = storage.selectedAccount ?? storage.selected_account ?? 0;
   const savedEmail = storage.selectedAccountEmail;
 
   if (accountList.length === 0) return savedIndex;
@@ -987,7 +1053,7 @@ async function resolveSelectedAccount(accountList) {
   if (savedEmail) {
     const byEmail = accountList.find(acc => acc.email === savedEmail);
     if (byEmail) {
-      if (byEmail.index !== savedIndex) {
+      if (byEmail.index !== savedIndex || storage.selectedAccount === undefined) {
         await chrome.storage.sync.set({ selectedAccount: byEmail.index });
       }
       return byEmail.index;
@@ -996,7 +1062,10 @@ async function resolveSelectedAccount(accountList) {
     // Legacy value with no email recorded: trust it only if that index exists
     const byIndex = accountList.find(acc => acc.index === savedIndex);
     if (byIndex) {
-      await chrome.storage.sync.set({ selectedAccountEmail: byIndex.email });
+      await chrome.storage.sync.set({
+        selectedAccount: byIndex.index,
+        selectedAccountEmail: byIndex.email
+      });
       return byIndex.index;
     }
   }
@@ -1009,7 +1078,8 @@ async function resolveSelectedAccount(accountList) {
 
 // Handle settings account change
 async function handleSettingsAccountChange() {
-  const account = parseInt(settingsAccountSelect.value);
+  const account = parseInt(settingsAccountSelect.value, 10) || 0;
+  selectedAccountIndex = account;
   // Store the email alongside the index so a shifted index can be repaired later
   const selected = accounts.find(acc => acc.index === account);
   await chrome.storage.sync.set({

@@ -420,7 +420,7 @@
     "description": "Onboarding feature: comments import and chat export"
   },
   "onboarding_feature4": {
-    "message": "Bulk copy and delete sources across notebooks, plus Google Drive sync.",
+    "message": "Copy sources between notebooks, bulk-delete selected sources, and sync Google Drive.",
     "description": "Onboarding feature: bulk copy, delete and Drive sync"
   },
   "onboarding_quickStartTitle": {
@@ -528,6 +528,10 @@
   "about_support": {
     "message": "Support project (optional)",
     "description": "Voluntary support link in Settings About"
+  },
+  "about_supportAlt": {
+    "message": "USDT / YooMoney",
+    "description": "Secondary voluntary support methods link label"
   },
   "onboarding_support": {
     "message": "Support project (optional)",

@@ -17,7 +17,9 @@
   let copyButton = null;
   let syncButton = null;
   let observer = null;
+  let observedSourcePanel = null;
   let chatObserver = null;
+  let activeModalClose = null;
   let currentNotebookId = null;
 
   // ============================================
@@ -38,21 +40,26 @@
       noDriveSources: 'No Google Drive sources found',
       syncedResult: (synced, fresh) => `Synced: ${synced}, up-to-date: ${fresh}`,
       allDriveFresh: (fresh) => `All ${fresh} Drive source(s) up-to-date`,
+      syncPartialError: (synced, fresh, errors) =>
+        `Drive sync errors: ${errors}` +
+        (synced > 0 || fresh > 0 ? ` (synced: ${synced}, up-to-date: ${fresh})` : ''),
       copyModalTitle: (n) => `Copy ${n} source(s) to notebook`,
       searchNotebooks: 'Search notebooks...',
       noMatchingNotebooks: 'No matching notebooks',
       loadingNotebooks: 'Loading notebooks...',
-      createNewNotebook: '+ Create new notebook',
-      newNotebookPlaceholder: 'New notebook name',
+      checkingSources: 'Checking sources...',
+      copyPlanFailedWarning: 'Could not inspect source types in advance; local PDFs/files will be copied as extracted text.',
+      missingSourcesWarning: (n) => `${n} selected source(s) are no longer in this notebook and will be skipped`,
       pdfFallbackWarning: (n) => `${n} PDF/file source(s) will be copied as extracted text`,
       unsupportedWarning: (n) => `${n} unsupported source(s) (e.g. images) will be skipped`,
       copyAction: 'Copy',
       copying: 'Copying...',
       cancel: 'Cancel',
-      copyDone: (copied, asText, skipped) => {
+      copyDone: (copied, asText, skipped, errors = 0) => {
         let msg = `✓ Copied: ${copied}`;
         if (asText > 0) msg += ` (${asText} as text)`;
         if (skipped > 0) msg += `, skipped: ${skipped}`;
+        if (errors > 0) msg += `, errors: ${errors}`;
         return msg;
       },
       exportMd: 'Export MD',
@@ -71,6 +78,8 @@
       noChatMessages: 'No chat messages found to export',
       exporting: 'Exporting...',
       exportedMd: '✓ Markdown exported!',
+      exportedMdPartial: '✓ Markdown exported (visible/partial chat history)',
+      partialExportNotice: 'Note: exported visible/partial chat history',
       chatDefaultTitle: 'Chat export',
       answerDefaultTitle: 'Gemini Notebook Answer',
       sourcesHeading: 'Sources',
@@ -97,21 +106,26 @@
       noDriveSources: 'Нет источников Google Drive',
       syncedResult: (synced, fresh) => `Синхронизировано: ${synced}, актуальны: ${fresh}`,
       allDriveFresh: (fresh) => `Все ${fresh} Drive-источник(ов) актуальны`,
+      syncPartialError: (synced, fresh, errors) =>
+        `Ошибки синхронизации Drive: ${errors}` +
+        (synced > 0 || fresh > 0 ? ` (обновлено: ${synced}, актуальны: ${fresh})` : ''),
       copyModalTitle: (n) => `Копировать ${n} источник(ов) в блокнот`,
       searchNotebooks: 'Поиск блокнотов...',
       noMatchingNotebooks: 'Подходящих блокнотов нет',
       loadingNotebooks: 'Загрузка блокнотов...',
-      createNewNotebook: '+ Создать новый блокнот',
-      newNotebookPlaceholder: 'Название нового блокнота',
+      checkingSources: 'Проверка источников...',
+      copyPlanFailedWarning: 'Не удалось заранее проверить типы источников; локальные PDF/файлы будут скопированы как текст.',
+      missingSourcesWarning: (n) => `${n} выбранных источник(ов) уже отсутствуют в блокноте и будут пропущены`,
       pdfFallbackWarning: (n) => `${n} PDF/файл(ов) будут скопированы как извлечённый текст`,
       unsupportedWarning: (n) => `${n} неподдерживаемых источник(ов) (например, изображения) будут пропущены`,
       copyAction: 'Копировать',
       copying: 'Копирование...',
       cancel: 'Отмена',
-      copyDone: (copied, asText, skipped) => {
+      copyDone: (copied, asText, skipped, errors = 0) => {
         let msg = `✓ Скопировано: ${copied}`;
         if (asText > 0) msg += ` (${asText} как текст)`;
         if (skipped > 0) msg += `, пропущено: ${skipped}`;
+        if (errors > 0) msg += `, ошибок: ${errors}`;
         return msg;
       },
       exportMd: 'Экспорт MD',
@@ -130,6 +144,8 @@
       noChatMessages: 'В чате нет сообщений для экспорта',
       exporting: 'Экспорт...',
       exportedMd: '✓ Markdown сохранён!',
+      exportedMdPartial: '✓ Markdown сохранён (видимая/неполная история чата)',
+      partialExportNotice: 'Примечание: экспортирована видимая/неполная история чата',
       chatDefaultTitle: 'Экспорт чата',
       answerDefaultTitle: 'Ответ Gemini Notebook',
       sourcesHeading: 'Источники',
@@ -197,219 +213,10 @@
   }
 
   // ============================================
-  // DOM & Markdown Helpers (strips mat-icon lock)
+  // DOM Chat Extraction & RPC Fallback (uses shared NotebookLMExport)
   // ============================================
 
-  function isMatIcon(node) {
-    if (!node || node.nodeType !== 1) return false;
-    const tag = String(node.tagName || '').toUpperCase();
-    const cls = typeof node.className === 'string' ? node.className : '';
-    return tag === 'MAT-ICON' || /\bmat-icon\b/.test(cls);
-  }
-
-  function collectCleanText(node, out) {
-    if (!node) return;
-    if (node.nodeType === 3) {
-      if (node.textContent) out.push(node.textContent);
-      return;
-    }
-    if (node.nodeType !== 1 || isMatIcon(node)) return;
-    if (node.childNodes && node.childNodes.length > 0) {
-      for (let i = 0; i < node.childNodes.length; i++) {
-        collectCleanText(node.childNodes[i], out);
-      }
-    } else if (node.textContent) {
-      out.push(node.textContent);
-    }
-  }
-
-  function walkInlineMd(node) {
-    if (!node) return '';
-    if (node.nodeType === 3) return node.textContent || '';
-    if (node.nodeType !== 1 || isMatIcon(node)) return '';
-
-    const tag = String(node.tagName || '').toUpperCase();
-    if (node.getAttribute && node.getAttribute('data-testid') === 'citation-marker') {
-      const num = (node.textContent || '').trim();
-      return num ? `[${num}]` : '';
-    }
-    if (tag === 'BR') return '\n';
-
-    const children = Array.from(node.childNodes || []);
-    const inner = children.length > 0
-      ? children.map(walkInlineMd).join('')
-      : node.textContent || '';
-
-    if (tag === 'B' || tag === 'STRONG') {
-      const t = inner.trim();
-      return t ? `**${t}**` : '';
-    }
-    if (tag === 'I' || tag === 'EM') {
-      const t = inner.trim();
-      return t ? `*${t}*` : '';
-    }
-    if (tag === 'CODE') return inner ? `\`${inner}\`` : '';
-    if (tag === 'A') {
-      const href = node.getAttribute('href') || '';
-      const t = inner.trim();
-      if (/^https?:\/\//i.test(href) && t) return `[${t}](${href})`;
-      return inner;
-    }
-    return inner;
-  }
-
-  function hasBlockDescendants(node) {
-    const children = Array.from(node?.childNodes || []);
-    for (const ch of children) {
-      if (ch.nodeType !== 1 || isMatIcon(ch)) continue;
-      const tag = String(ch.tagName || '').toUpperCase();
-      const cls = typeof ch.className === 'string' ? ch.className : '';
-      if (
-        ['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'PRE', 'BLOCKQUOTE', 'PARAGRAPH-ELEMENT-VIEW'].includes(tag) ||
-        /\b(paragraph|heading[1-4]|list-item)\b/.test(cls)
-      ) {
-        return true;
-      }
-      if (hasBlockDescendants(ch)) return true;
-    }
-    return false;
-  }
-
-  function walkBlocksMd(node, blocks) {
-    if (!node) return;
-    if (node.nodeType === 3) {
-      const txt = (node.textContent || '').trim();
-      if (txt) blocks.push(txt);
-      return;
-    }
-    if (node.nodeType !== 1 || isMatIcon(node)) return;
-
-    const tag = String(node.tagName || '').toUpperCase();
-    const cls = typeof node.className === 'string' ? node.className : '';
-
-    if (tag === 'PRE') {
-      const buf = [];
-      collectCleanText(node, buf);
-      const code = buf.join('').trim();
-      if (code) blocks.push(`\`\`\`\n${code}\n\`\`\``);
-      return;
-    }
-
-    const hMatch = tag.match(/^H([1-4])$/) || cls.match(/\bheading([1-4])\b/);
-    if (hMatch) {
-      const inner = walkInlineMd(node).replace(/[ \t]+/g, ' ').trim();
-      if (inner) blocks.push(`${'#'.repeat(Number(hMatch[1]))} ${inner}`);
-      return;
-    }
-
-    if (tag === 'LI' || /\blist-item\b/.test(cls)) {
-      const inner = walkInlineMd(node).replace(/[ \t]+/g, ' ').trim();
-      if (inner) blocks.push(`- ${inner}`);
-      return;
-    }
-
-    if (tag === 'BLOCKQUOTE') {
-      const inner = walkInlineMd(node).trim();
-      if (inner) blocks.push(inner.split('\n').map(l => `> ${l}`).join('\n'));
-      return;
-    }
-
-    if ((tag === 'P' || /\bparagraph\b/.test(cls)) && !hasBlockDescendants(node)) {
-      const inner = walkInlineMd(node).replace(/[ \t]+/g, ' ').trim();
-      if (inner) blocks.push(inner);
-      return;
-    }
-
-    if (hasBlockDescendants(node)) {
-      for (const ch of Array.from(node.childNodes || [])) {
-        walkBlocksMd(ch, blocks);
-      }
-      return;
-    }
-
-    const inner = walkInlineMd(node).replace(/[ \t]+/g, ' ').trim();
-    if (inner) blocks.push(inner);
-  }
-
-  function domNodeToMarkdown(rootNode) {
-    if (!rootNode) return '';
-    const blocks = [];
-    walkBlocksMd(rootNode, blocks);
-    const out = [];
-    for (let i = 0; i < blocks.length; i++) {
-      const curr = blocks[i];
-      const prev = i > 0 ? blocks[i - 1] : null;
-      if (prev !== null) {
-        out.push(prev.startsWith('- ') && curr.startsWith('- ') ? '\n' : '\n\n');
-      }
-      out.push(curr);
-    }
-    return out.join('').trim();
-  }
-
-  function formatChatMarkdownLocal({ title, exportedAt, sources = [], turns = [] }) {
-    const s = L();
-    const safeTitle = String(title || '').trim() || s.chatDefaultTitle;
-    const dateStr = (exportedAt || new Date().toISOString()).slice(0, 10);
-    const sourcesMap = Object.fromEntries((sources || []).filter(x => x && x.id).map(x => [x.id, x]));
-    const lines = [`# ${safeTitle}`, '', `_${s.exportedLabel}: ${dateStr}_`];
-
-    if (sources.length > 0) {
-      lines.push('', `## ${s.sourcesHeading}`, '');
-      for (const src of sources) {
-        const sTitle = String(src?.title || '').trim() || s.untitled;
-        lines.push(src?.url ? `- [${sTitle}](${src.url})` : `- ${sTitle}`);
-      }
-    }
-
-    lines.push('', `## ${s.chatHeading}`);
-    for (const turn of turns) {
-      if (!turn) continue;
-      const role = turn.role === 'user' ? s.userLabel : s.assistantLabel;
-      lines.push('', `### ${role}`, '', String(turn.text || '').trim());
-      if (turn.role === 'assistant' && Array.isArray(turn.citations) && turn.citations.length > 0) {
-        lines.push('', `**${s.citationsLabel}:**`);
-        for (const cit of turn.citations) {
-          const src = cit.sourceId ? sourcesMap[cit.sourceId] : null;
-          const srcTitle = cit.sourceTitle || src?.title || s.sourceFallback;
-          const excerpt = cit.excerpt ? ` — "${cit.excerpt}"` : '';
-          lines.push(`- [${cit.index}] **${srcTitle}**${excerpt}`);
-        }
-      }
-    }
-
-    return lines.join('\n').trim() + '\n';
-  }
-
-  function formatAnswerMarkdownLocal({ title, question, answer, citations = [], sources = [] }) {
-    const s = L();
-    const sourcesMap = Object.fromEntries((sources || []).filter(x => x && x.id).map(x => [x.id, x]));
-    const cleanQ = String(question || '').trim();
-    const cleanA = String(answer || '').trim();
-    const rawTitle = String(title || '').trim() || cleanQ || s.answerDefaultTitle;
-    const finalTitle = rawTitle.length > 100 ? rawTitle.slice(0, 97).trimEnd() + '...' : rawTitle;
-    const dateStr = new Date().toISOString().slice(0, 10);
-
-    const lines = [`# ${finalTitle}`, '', `_${s.exportedLabel}: ${dateStr}_`];
-    if (cleanQ) {
-      lines.push('', `## ${s.questionLabel}`, '', cleanQ);
-    }
-    lines.push('', `## ${s.answerLabel}`, '', cleanA);
-
-    if (Array.isArray(citations) && citations.length > 0) {
-      lines.push('', `### ${s.citationsLabel}`, '');
-      for (const cit of citations) {
-        const src = cit.sourceId ? sourcesMap[cit.sourceId] : null;
-        const srcTitle = cit.sourceTitle || src?.title || s.sourceFallback;
-        const excerpt = cit.excerpt ? ` — "${cit.excerpt}"` : '';
-        lines.push(`- [${cit.index}] **${srcTitle}**${excerpt}`);
-      }
-    }
-
-    return { title: finalTitle, text: lines.join('\n').trim() + '\n' };
-  }
-
-  // Extract chat turns from visible DOM as fallback when RPC history is empty
+  // Extract chat turns from visible DOM as fallback when RPC history is unavailable/empty
   function extractChatTurnsFromDOM() {
     const turns = [];
     const panel = document.querySelector('.chat-panel, chat-panel');
@@ -433,9 +240,7 @@
       if (userEl && !seen.has(userEl)) {
         seen.add(userEl);
         const textRoot = userEl.querySelector('[data-testid="chat-message-text"], .message-text-content') || userEl;
-        const buf = [];
-        collectCleanText(textRoot, buf);
-        const text = buf.join('').replace(/\s+/g, ' ').trim();
+        const text = NotebookLMExport.convertChatViewerNodeToMarkdown(textRoot);
         if (text) turns.push({ role: 'user', text });
       }
 
@@ -444,7 +249,7 @@
         const textRoot =
           modelEl.querySelector('labs-tailwind-doc-viewer, [data-testid="chat-message-text"], .message-text-content, .model-response-text') ||
           modelEl;
-        const md = domNodeToMarkdown(textRoot);
+        const md = NotebookLMExport.convertChatViewerNodeToMarkdown(textRoot);
         if (md) turns.push({ role: 'assistant', text: md, citations: [] });
       }
     });
@@ -469,13 +274,21 @@
     let title = getCurrentNotebookTitle();
     let sources = [];
     let turns = [];
+    let partialNotice = false;
 
     try {
       const rpcData = await sendBgMessage({ cmd: 'get-chat-history', notebookId });
       if (rpcData.title) title = rpcData.title;
       if (Array.isArray(rpcData.sources)) sources = rpcData.sources;
-      if (Array.isArray(rpcData.turns) && rpcData.turns.length > 0) {
-        turns = rpcData.turns;
+      const rpcTurns = Array.isArray(rpcData.turns) ? rpcData.turns : [];
+      const hasNonEmptyTurn = rpcTurns.some(
+        t => t && typeof t.text === 'string' && t.text.trim().length > 0
+      );
+      if (hasNonEmptyTurn) {
+        turns = rpcTurns;
+        if (rpcData.truncated) {
+          partialNotice = true;
+        }
       }
     } catch (e) {
       console.warn('[Add to NotebookLM] RPC get-chat-history failed, falling back to DOM:', e);
@@ -483,6 +296,9 @@
 
     if (turns.length === 0) {
       turns = extractChatTurnsFromDOM();
+      if (turns.length > 0) {
+        partialNotice = true;
+      }
     }
 
     return {
@@ -491,7 +307,8 @@
       exportedAt: new Date().toISOString(),
       sources,
       turns,
-      lang: getLang()
+      lang: getLang(),
+      partialNotice
     };
   }
 
@@ -776,19 +593,15 @@
         opacity: 0.7;
       }
 
-      .nlm-new-nb-toggle {
-        margin-top: 8px;
-        background: none;
-        border: none;
-        color: #1a73e8;
+      .nlm-modal-notice {
+        margin: 10px 0;
+        padding: 8px 12px;
+        border-radius: 10px;
         font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        padding: 4px 0;
-      }
-
-      .nlm-dark .nlm-new-nb-toggle {
-        color: #8ab4f8;
+        line-height: 1.4;
+        background: rgba(26, 115, 232, 0.1);
+        border: 1px solid rgba(26, 115, 232, 0.28);
+        color: inherit;
       }
 
       .nlm-modal-actions {
@@ -836,10 +649,15 @@
     showTitleInput = false,
     defaultTitle = '',
     warningMessages = [],
+    requireReady = false,
+    checkingNotice = '',
     onConfirm
   }) {
     ensureStyles();
 
+    if (typeof activeModalClose === 'function') {
+      activeModalClose();
+    }
     const existing = document.querySelector('.nlm-modal-backdrop');
     if (existing) existing.remove();
 
@@ -872,6 +690,15 @@
       titleInput.maxLength = 120;
       card.appendChild(titleInput);
     }
+
+    const readyNoticeEl = document.createElement('div');
+    readyNoticeEl.className = 'nlm-modal-notice';
+    if (requireReady && checkingNotice) {
+      readyNoticeEl.textContent = checkingNotice;
+    } else {
+      readyNoticeEl.style.display = 'none';
+    }
+    card.appendChild(readyNoticeEl);
 
     const warningContainer = document.createElement('div');
     card.appendChild(warningContainer);
@@ -907,24 +734,11 @@
     listEl.appendChild(loadingDiv);
     card.appendChild(listEl);
 
-    // Inline "+ Create new notebook" option
-    const newNbToggle = document.createElement('button');
-    newNbToggle.type = 'button';
-    newNbToggle.className = 'nlm-new-nb-toggle';
-    newNbToggle.textContent = s.createNewNotebook;
-    card.appendChild(newNbToggle);
-
-    const newNbInput = document.createElement('input');
-    newNbInput.type = 'text';
-    newNbInput.className = 'nlm-modal-input';
-    newNbInput.placeholder = s.newNotebookPlaceholder;
-    newNbInput.style.display = 'none';
-    newNbInput.style.marginTop = '6px';
-    card.appendChild(newNbInput);
-
-    let creatingNewMode = false;
     let allNotebooks = [];
     let selectedNotebookId = includeCurrentFirst && curId ? curId : null;
+    let isSubmitting = false;
+    let isClosed = false;
+    let isReady = !requireReady;
 
     const actions = document.createElement('div');
     actions.className = 'nlm-modal-actions';
@@ -938,7 +752,7 @@
     confirmBtn.type = 'button';
     confirmBtn.className = 'nlm-modal-btn nlm-modal-btn-primary';
     confirmBtn.textContent = actionLabel;
-    confirmBtn.disabled = !selectedNotebookId;
+    confirmBtn.disabled = !isReady || !selectedNotebookId;
 
     actions.appendChild(cancelBtn);
     actions.appendChild(confirmBtn);
@@ -947,35 +761,63 @@
     backdrop.appendChild(card);
     document.body.appendChild(backdrop);
 
-    const closeModal = () => backdrop.remove();
-
-    const updateConfirmState = () => {
-      if (creatingNewMode) {
-        confirmBtn.disabled = !newNbInput.value.trim();
-      } else {
-        confirmBtn.disabled = !selectedNotebookId;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        closeModal();
       }
     };
 
+    const closeModal = () => {
+      if (isClosed) return;
+      isClosed = true;
+      document.removeEventListener('keydown', onKeyDown);
+      if (activeModalClose === closeModal) {
+        activeModalClose = null;
+      }
+      backdrop.remove();
+    };
+    activeModalClose = closeModal;
+    document.addEventListener('keydown', onKeyDown);
+
+    const updateConfirmState = () => {
+      confirmBtn.disabled = isSubmitting || !isReady || !selectedNotebookId;
+    };
+
+    const setReady = (ready, noticeText = null) => {
+      if (isClosed) return;
+      isReady = Boolean(ready);
+      if (noticeText) {
+        readyNoticeEl.textContent = noticeText;
+        readyNoticeEl.style.display = 'block';
+      } else {
+        readyNoticeEl.textContent = '';
+        readyNoticeEl.style.display = 'none';
+      }
+      updateConfirmState();
+    };
+
     const renderList = () => {
+      if (isClosed || isSubmitting) return;
       const filtered = filterNotebooksList(allNotebooks, searchInput.value);
       listEl.textContent = '';
 
       if (filtered.length === 0) {
+        selectedNotebookId = null;
         const empty = document.createElement('div');
         empty.className = 'nlm-nb-empty';
         empty.textContent = s.noMatchingNotebooks;
         listEl.appendChild(empty);
+        updateConfirmState();
         return;
       }
 
-      if (!creatingNewMode && !filtered.some(n => n.id === selectedNotebookId)) {
+      if (!filtered.some(n => n.id === selectedNotebookId)) {
         selectedNotebookId = filtered[0].id;
       }
 
       for (const nb of filtered) {
         const item = document.createElement('div');
-        item.className = `nlm-nb-item ${!creatingNewMode && nb.id === selectedNotebookId ? 'selected' : ''}`;
+        item.className = `nlm-nb-item ${nb.id === selectedNotebookId ? 'selected' : ''}`;
         const emojiSpan = document.createElement('span');
         emojiSpan.textContent = nb.emoji || '📔';
         const nameSpan = document.createElement('span');
@@ -985,8 +827,7 @@
         item.appendChild(nameSpan);
 
         item.addEventListener('click', () => {
-          creatingNewMode = false;
-          newNbInput.style.display = 'none';
+          if (isSubmitting) return;
           selectedNotebookId = nb.id;
           renderList();
           updateConfirmState();
@@ -997,60 +838,42 @@
       updateConfirmState();
     };
 
-    newNbToggle.addEventListener('click', () => {
-      creatingNewMode = !creatingNewMode;
-      newNbInput.style.display = creatingNewMode ? 'block' : 'none';
-      if (creatingNewMode) {
-        newNbInput.focus();
-      }
-      renderList();
-      updateConfirmState();
-    });
-
-    newNbInput.addEventListener('input', updateConfirmState);
     searchInput.addEventListener('input', renderList);
 
-    cancelBtn.addEventListener('click', closeModal);
+    cancelBtn.addEventListener('click', () => {
+      if (!isSubmitting) closeModal();
+    });
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal();
+      if (e.target === backdrop && !isSubmitting) closeModal();
     });
 
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        document.removeEventListener('keydown', onKeyDown);
-        closeModal();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-
     confirmBtn.addEventListener('click', async () => {
+      if (isSubmitting || !isReady || !selectedNotebookId) return;
+      isSubmitting = true;
       confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      searchInput.disabled = true;
       confirmBtn.textContent = actionBusyLabel;
       try {
-        let targetId = selectedNotebookId;
-        if (creatingNewMode) {
-          const created = await sendBgMessage({
-            cmd: 'create-notebook',
-            title: newNbInput.value.trim(),
-            emoji: '📔'
-          });
-          targetId = created.notebook?.id;
-          if (!targetId) throw new Error('Failed to create notebook');
-        }
+        const targetId = selectedNotebookId;
         const customTitle = titleInput ? titleInput.value.trim() : undefined;
         await onConfirm({ targetNotebookId: targetId, title: customTitle });
-        document.removeEventListener('keydown', onKeyDown);
+        isSubmitting = false;
         closeModal();
       } catch (err) {
+        isSubmitting = false;
+        cancelBtn.disabled = false;
+        searchInput.disabled = false;
         showToast(`Error: ${err.message}`, 'error');
-        confirmBtn.disabled = false;
         confirmBtn.textContent = actionLabel;
+        updateConfirmState();
       }
     });
 
     // Load notebooks list asynchronously
     sendBgMessage({ cmd: 'list-notebooks' })
       .then(res => {
+        if (isClosed || isSubmitting) return;
         let nbs = Array.isArray(res.notebooks) ? res.notebooks : [];
         if (excludeCurrent && curId) {
           nbs = nbs.filter(nb => nb.id !== curId);
@@ -1071,6 +894,7 @@
         renderList();
       })
       .catch(err => {
+        if (isClosed || isSubmitting) return;
         listEl.textContent = '';
         const errDiv = document.createElement('div');
         errDiv.className = 'nlm-nb-empty';
@@ -1078,17 +902,18 @@
         listEl.appendChild(errDiv);
       });
 
-    return { setWarnings: renderWarnings, close: closeModal };
+    return { setWarnings: renderWarnings, setReady, close: closeModal };
   }
 
   // ============================================
   // Source Selection, Bulk Delete & Bulk Copy
   // ============================================
 
-  // Get selected source IDs from the page (fixed per-container tracking)
+  // Get selected source IDs from the page (explicit source-ID attributes only, no outerHTML scan)
   function getSelectedSources() {
     const selected = [];
     const containers = document.querySelectorAll('.single-source-container');
+    const uuidExactRe = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
     containers.forEach(container => {
       const checkbox = container.querySelector('mat-checkbox');
@@ -1099,21 +924,41 @@
       if (!isChecked) return;
 
       let foundId = null;
+
+      // 1. Primary: menu button ID attribute
       const menuButton = container.querySelector('[id^="source-item-more-button-"]');
       if (menuButton) {
         const buttonId = menuButton.getAttribute('id') || '';
-        const sourceId = buttonId.replace('source-item-more-button-', '');
-        if (sourceId && /^[a-f0-9-]{36}$/i.test(sourceId)) {
+        const sourceId = buttonId.slice('source-item-more-button-'.length);
+        if (uuidExactRe.test(sourceId)) {
           foundId = sourceId;
         }
       }
 
+      // 2. Explicit data-source-id attribute
       if (!foundId) {
-        const uuidMatch = container.outerHTML.match(
-          /[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i
-        );
-        if (uuidMatch) {
-          foundId = uuidMatch[0];
+        const dataHost = container.hasAttribute('data-source-id')
+          ? container
+          : container.querySelector('[data-source-id]');
+        const attrVal = dataHost?.getAttribute('data-source-id')?.trim() || '';
+        if (uuidExactRe.test(attrVal)) {
+          foundId = attrVal;
+        }
+      }
+
+      // 3. Explicit source element ID attribute ending in a single unambiguous UUID
+      if (!foundId) {
+        const idEls = container.querySelectorAll('[id*="source"]');
+        const candidates = new Set();
+        for (const el of idEls) {
+          const elId = el.getAttribute('id') || '';
+          const m = elId.match(/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i);
+          if (m && uuidExactRe.test(m[1])) {
+            candidates.add(m[1]);
+          }
+        }
+        if (candidates.size === 1) {
+          foundId = Array.from(candidates)[0];
         }
       }
 
@@ -1180,8 +1025,17 @@
     }
 
     if (targetContainer && !targetContainer.contains(actionCluster)) {
-      if (notebookTitle.nextSibling) {
-        targetContainer.insertBefore(actionCluster, notebookTitle.nextSibling);
+      actionCluster.style.position = '';
+      actionCluster.style.top = '';
+      actionCluster.style.left = '';
+      actionCluster.style.zIndex = '';
+      // Walk up from notebookTitle to find a direct child of targetContainer so insertBefore never throws
+      let directChild = notebookTitle;
+      while (directChild && directChild.parentElement && directChild.parentElement !== targetContainer) {
+        directChild = directChild.parentElement;
+      }
+      if (directChild && directChild.parentElement === targetContainer && directChild.nextSibling) {
+        targetContainer.insertBefore(actionCluster, directChild.nextSibling);
       } else {
         targetContainer.appendChild(actionCluster);
       }
@@ -1234,6 +1088,8 @@
       actionLabel: s.copyAction,
       actionBusyLabel: s.copying,
       excludeCurrent: true,
+      requireReady: true,
+      checkingNotice: s.checkingSources,
       onConfirm: async ({ targetNotebookId }) => {
         const res = await sendBgMessage({
           cmd: 'copy-sources',
@@ -1241,14 +1097,16 @@
           targetNotebookId,
           sourceIds: selectedSources
         });
+        const errorCount = Array.isArray(res.errors) ? res.errors.length : 0;
+        const toastType = errorCount > 0 ? ((res.copied || 0) > 0 ? 'info' : 'error') : 'success';
         showToast(
-          s.copyDone(res.copied || 0, res.copiedAsText || 0, (res.skipped || []).length),
-          res.errors && res.errors.length > 0 ? 'info' : 'success'
+          s.copyDone(res.copied || 0, res.copiedAsText || 0, (res.skipped || []).length, errorCount),
+          toastType
         );
       }
     });
 
-    // Fetch copy plan preview to display PDF text-fallback / unsupported notice
+    // Fetch copy plan preview before unlocking confirmation so warnings are always visible first
     sendBgMessage({
       cmd: 'get-copy-plan',
       sourceNotebookId,
@@ -1262,10 +1120,15 @@
         if (plan.unsupportedCount > 0) {
           warnings.push(s.unsupportedWarning(plan.unsupportedCount));
         }
+        if (plan.missingCount > 0) {
+          warnings.push(s.missingSourcesWarning(plan.missingCount));
+        }
         modal.setWarnings(warnings);
+        modal.setReady(true);
       })
       .catch(() => {
-        // Non-fatal: copy still works without preview
+        modal.setWarnings([s.copyPlanFailedWarning]);
+        modal.setReady(true);
       });
   }
 
@@ -1279,6 +1142,8 @@
     const selectedSources = getSelectedSources();
     if (!actionCluster) {
       createActionButtons();
+    } else if (!document.body.contains(actionCluster)) {
+      insertActionClusterIntoHeader();
     }
 
     const s = L();
@@ -1409,6 +1274,11 @@
         const driveTotal = r.synced + r.fresh + r.errors;
         if (driveTotal === 0) {
           showToast(s.noDriveSources, 'info');
+        } else if (r.errors > 0) {
+          showToast(s.syncPartialError(r.synced, r.fresh, r.errors), r.synced > 0 ? 'info' : 'error');
+          if (r.synced > 0) {
+            setTimeout(() => window.location.reload(), 1500);
+          }
         } else if (r.synced > 0) {
           showToast(s.syncedResult(r.synced, r.fresh), 'success');
           setTimeout(() => window.location.reload(), 1500);
@@ -1528,7 +1398,7 @@
         showToast(s.noChatMessages, 'info');
         return;
       }
-      const md = formatChatMarkdownLocal(data);
+      const md = NotebookLMExport.formatChatToMarkdown(data);
       const safeName = String(data.title || 'notebook-chat')
         .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
         .replace(/\s+/g, '_')
@@ -1542,7 +1412,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast(s.exportedMd, 'success');
+      showToast(data.partialNotice ? s.exportedMdPartial : s.exportedMd, data.partialNotice ? 'info' : 'success');
     } catch (err) {
       showToast(`Error: ${err.message}`, 'error');
     } finally {
@@ -1566,6 +1436,9 @@
         ...data,
         mode: 'pdf'
       });
+      if (data.partialNotice) {
+        showToast(s.partialExportNotice, 'info');
+      }
     } catch (err) {
       showToast(`Error: ${err.message}`, 'error');
     } finally {
@@ -1584,7 +1457,7 @@
         showToast(s.noChatMessages, 'info');
         return;
       }
-      const md = formatChatMarkdownLocal(data);
+      const md = NotebookLMExport.formatChatToMarkdown(data);
       const defaultTitle = `${s.chatDefaultTitle}: ${data.title}`.slice(0, 100);
 
       openNotebookModal({
@@ -1594,6 +1467,7 @@
         includeCurrentFirst: true,
         showTitleInput: true,
         defaultTitle,
+        warningMessages: data.partialNotice ? [s.partialExportNotice] : [],
         onConfirm: async ({ targetNotebookId, title }) => {
           await sendBgMessage({
             cmd: 'save-chat-as-source',
@@ -1641,6 +1515,13 @@
     });
   }
 
+  function normalizeMatchText(str) {
+    return String(str || '')
+      .replace(/\[\d+\]/g, '')
+      .replace(/[\s#*`_~>\[\]()]+/g, '')
+      .toLowerCase();
+  }
+
   async function handleSaveAnswerClick(actionBar, btn) {
     const notebookId = getNotebookId();
     if (!notebookId) return;
@@ -1649,25 +1530,29 @@
     btn.disabled = true;
 
     try {
-      // Find the assistant message container and its index among assistant messages
+      // Find the assistant message container and optional local DOM user question from the same pair
       const card =
         actionBar.closest('.to-user-container, chat-message, .chat-message-pair') ||
         actionBar.parentElement;
 
-      const allActionBars = Array.from(
-        document.querySelectorAll('.nlm-has-save-action')
-      );
-      const answerIndex = allActionBars.indexOf(actionBar);
+      const pairEl = actionBar.closest('.chat-message-pair');
+      const localUserEl = pairEl?.querySelector('.from-user-container, .from-user-message-card-content');
+      const localUserRoot =
+        localUserEl?.querySelector('[data-testid="chat-message-text"], .message-text-content') ||
+        localUserEl;
+      const domQuestionText = localUserRoot
+        ? NotebookLMExport.convertChatViewerNodeToMarkdown(localUserRoot)
+        : '';
 
       // Extract clean DOM markdown (strips mat-icon lock)
       const domTextRoot =
         card?.querySelector('labs-tailwind-doc-viewer, [data-testid="chat-message-text"], .message-text-content, .model-response-text') ||
         card;
-      const domMarkdown = domNodeToMarkdown(domTextRoot);
+      const domMarkdown = NotebookLMExport.convertChatViewerNodeToMarkdown(domTextRoot);
 
-      // Attempt to enrich with RPC citations & exact question
+      // Attempt to enrich with RPC citations & exact question ONLY when match is unambiguous
       let answerText = domMarkdown;
-      let questionText = '';
+      let questionText = domQuestionText;
       let citations = [];
       let sources = [];
 
@@ -1680,23 +1565,31 @@
           .filter(x => x.turn.role === 'assistant');
 
         let matched = null;
-        if (domMarkdown) {
-          const probe = domMarkdown.replace(/[\s#*`\[\]]+/g, '').slice(0, 60).toLowerCase();
-          if (probe.length >= 10) {
-            matched = assistantTurns.find(x =>
-              String(x.turn.text || '').replace(/[\s#*`\[\]]+/g, '').toLowerCase().includes(probe)
-            );
+        const normDom = normalizeMatchText(domMarkdown);
+        if (normDom.length >= 10) {
+          const exactMatches = assistantTurns.filter(
+            x => normalizeMatchText(x.turn.text) === normDom
+          );
+          if (exactMatches.length === 1) {
+            matched = exactMatches[0];
+          } else if (exactMatches.length === 0) {
+            const prefix = normDom.slice(0, 120);
+            const suffix = normDom.length > 80 ? normDom.slice(-80) : normDom;
+            const psMatches = assistantTurns.filter(x => {
+              const normRpc = normalizeMatchText(x.turn.text);
+              return normRpc.includes(prefix) && normRpc.includes(suffix);
+            });
+            if (psMatches.length === 1) {
+              matched = psMatches[0];
+            }
           }
-        }
-        if (!matched && answerIndex >= 0 && answerIndex < assistantTurns.length) {
-          matched = assistantTurns[answerIndex];
         }
 
         if (matched) {
           answerText = matched.turn.text || domMarkdown;
           citations = matched.turn.citations || [];
           if (matched.idx > 0 && turns[matched.idx - 1]?.role === 'user') {
-            questionText = turns[matched.idx - 1].text || '';
+            questionText = turns[matched.idx - 1].text || domQuestionText;
           }
         }
       } catch (e) {
@@ -1708,11 +1601,15 @@
         return;
       }
 
-      const formatted = formatAnswerMarkdownLocal({
+      const exportedAt = new Date().toISOString();
+      const lang = getLang();
+      const formatted = NotebookLMExport.formatAnswerToMarkdown({
         question: questionText,
         answer: answerText,
         citations,
-        sources
+        sources,
+        exportedAt,
+        lang
       });
 
       openNotebookModal({
@@ -1723,12 +1620,14 @@
         showTitleInput: true,
         defaultTitle: formatted.title,
         onConfirm: async ({ targetNotebookId, title }) => {
-          const finalFormatted = formatAnswerMarkdownLocal({
+          const finalFormatted = NotebookLMExport.formatAnswerToMarkdown({
             title: title || formatted.title,
             question: questionText,
             answer: answerText,
             citations,
-            sources
+            sources,
+            exportedAt,
+            lang
           });
           await sendBgMessage({
             cmd: 'save-chat-as-source',
@@ -1750,10 +1649,20 @@
   // Observers & SPA Lifecycle
   // ============================================
 
-  function startObservers() {
-    if (observer) observer.disconnect();
-    if (chatObserver) chatObserver.disconnect();
-
+  function ensureSourcePanelObserver() {
+    const currentPanel = document.querySelector('.source-panel') || document.body;
+    if (
+      observer &&
+      observedSourcePanel &&
+      observedSourcePanel.isConnected &&
+      observedSourcePanel === currentPanel
+    ) {
+      return;
+    }
+    if (observer) {
+      clearTimeout(observer._timeout);
+      observer.disconnect();
+    }
     observer = new MutationObserver(() => {
       clearTimeout(observer._timeout);
       observer._timeout = setTimeout(() => {
@@ -1761,20 +1670,45 @@
         setupSyncButton();
       }, 150);
     });
-
-    const sourcePanel = document.querySelector('.source-panel') || document.body;
-    observer.observe(sourcePanel, {
+    observedSourcePanel = currentPanel;
+    observer.observe(observedSourcePanel, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['class', 'aria-checked']
     });
+  }
+
+  function startObservers() {
+    if (observer) {
+      clearTimeout(observer._timeout);
+      observer.disconnect();
+      observer = null;
+      observedSourcePanel = null;
+    }
+    if (chatObserver) {
+      clearTimeout(chatObserver._timeout);
+      chatObserver.disconnect();
+    }
+
+    ensureSourcePanelObserver();
 
     chatObserver = new MutationObserver(() => {
       clearTimeout(chatObserver._timeout);
       chatObserver._timeout = setTimeout(() => {
+        if (actionCluster && !document.body.contains(actionCluster)) {
+          insertActionClusterIntoHeader();
+        }
+        if (
+          !observedSourcePanel ||
+          !observedSourcePanel.isConnected ||
+          (observedSourcePanel === document.body && document.querySelector('.source-panel'))
+        ) {
+          ensureSourcePanelObserver();
+        }
         injectChatToolbar();
         injectAnswerSaveButtons();
+        setupSyncButton();
       }, 250);
     });
 
@@ -1797,8 +1731,13 @@
     }
 
     if (notebookId === currentNotebookId && actionCluster) {
+      if (!document.body.contains(actionCluster)) {
+        insertActionClusterIntoHeader();
+      }
+      ensureSourcePanelObserver();
       injectChatToolbar();
       injectAnswerSaveButtons();
+      setupSyncButton();
       return;
     }
 

@@ -36,3 +36,7 @@ dist/
 *.log
 *.local
 tg-post.md
+
+# Local scratch tests (keep tracked tests/ visible)
+test/
+__tests__/

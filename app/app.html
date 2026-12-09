@@ -271,11 +271,18 @@
       white-space: pre-wrap;
     }
 
+    .about-support-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
     .about-support-link {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      margin-top: 14px;
       font-size: 13px;
       color: var(--text-secondary);
       text-decoration: none;
@@ -285,6 +292,16 @@
     .about-support-link:hover {
       color: var(--text-primary);
       text-decoration: underline;
+    }
+
+    .about-support-sep {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .about-support-alt {
+      font-size: 12px;
+      color: var(--text-muted);
     }
 
     .form-select {
@@ -1293,10 +1310,12 @@ https://notion.so/page
           </button>
         </div>
 
-        <div>
-          <a href="https://github.com/AndyShaman/add_to_NotebookLM/blob/main/SUPPORT.md" target="_blank" rel="noopener noreferrer" class="about-support-link">
+        <div class="about-support-row">
+          <a href="https://app.lava.top/ai-handler" target="_blank" rel="noopener noreferrer" class="about-support-link">
             <span>♡</span> <span data-i18n="about_support">Support project (optional)</span>
           </a>
+          <span class="about-support-sep" aria-hidden="true">·</span>
+          <a href="https://github.com/AndyShaman/add_to_NotebookLM/blob/main/SUPPORT.md" target="_blank" rel="noopener noreferrer" class="about-support-link about-support-alt" data-i18n="about_supportAlt">USDT / YooMoney</a>
         </div>
 
         <div class="about-trademark" data-i18n="about_trademark">NotebookLM and Gemini are trademarks of Google LLC. This extension is an independent project, not affiliated with Google.</div>

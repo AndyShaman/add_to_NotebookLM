@@ -21,7 +21,7 @@
 
 Website: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemini Notebook (NotebookLM). It adds the current page in one click, snipes highlighted text via right-click, bulk-imports YouTube videos, Shorts, playlists, channels, comments, open tabs, page links and RSS feeds, exports chats to Markdown/PDF with citations, bulk-copies and deletes sources across notebooks, and includes an optional Local MCP Bridge for desktop AI agents (Claude Desktop, Cursor, VS Code, Claude Code). There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. Open source under the MIT license.
+Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemini Notebook (NotebookLM). It adds the current page in one click, snipes highlighted text via right-click, bulk-imports YouTube videos, Shorts, playlists, channels, comments, open tabs, page links and RSS feeds, exports chats to Markdown/PDF with citations, copies sources between notebooks and bulk-deletes selected sources, and includes an optional Local MCP Bridge for desktop AI agents (Claude Desktop, Cursor, VS Code, Claude Code). There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. Open source under the MIT license.
 
 [Русская версия ниже](#русский)
 
@@ -125,9 +125,18 @@ PDF capture uses Chrome's debugger API to print the page you chose. While it cap
 - Chrome 120+ and a Google account signed in to `notebook.google.com`.
 - Optional Local MCP Bridge: Node.js ≥ 18 on your computer.
 
+## Common tasks
+
+- **Connect Google NotebookLM (Gemini Notebook) to Claude Desktop, Cursor, VS Code, or Claude Code via MCP without extracting browser cookies:** enable the optional Local MCP Bridge in the extension's *AI Agents / MCP* tab, copy the 384-bit bridge token, and install the `.mcpb` bundle in Claude Desktop or click the 1-click Cursor / VS Code link (or run `npx -y add-to-notebooklm-mcp`). The bridge reuses your live signed-in Chrome session strictly over `127.0.0.1` with zero external servers.
+- **Export a NotebookLM chat to Markdown or PDF with citations:** open any notebook on `notebook.google.com` and click *Export MD* or *Export PDF* in the chat toolbar to download clean Markdown or print-ready PDF with resolved source citations.
+- **Save a NotebookLM answer or full chat as a reusable source:** click *Save as Source* under any assistant answer (or *Save Chat* in the toolbar) and pick the current notebook or another notebook.
+- **Copy sources between NotebookLM notebooks:** select sources in the Sources panel and click *Copy* — web links, YouTube videos, and Google Drive files (Docs, Sheets, Slides) copy natively, while local PDFs copy as extracted text with a clear preview warning.
+- **Import YouTube Shorts, playlists, channels, or viewer comments into NotebookLM:** open the video, Short, playlist, or channel, click the extension icon, pick a notebook (with instant search), and click *Add* or *Parse Comments*.
+- **Highlight & Snipe text from any webpage:** select text on any site, right-click, and choose *Save selection to Gemini Notebook (NotebookLM)* to import it as a structured Markdown source with page title, URL, and date.
+
 ## Support
 
-The extension is 100% free and open source. If you find it useful and want to support development voluntarily, see [SUPPORT.md](SUPPORT.md).
+The extension is 100% free and open source. If you find it useful and want to support development voluntarily: [Lava.top (cards, Apple Pay, PayPal, SBP)](https://app.lava.top/ai-handler) or other options (USDT EVM, YooMoney) in [SUPPORT.md](SUPPORT.md).
 
 ## License
 
@@ -151,7 +160,7 @@ NotebookLM and Gemini are trademarks of Google LLC. This extension is an indepen
 
 Сайт: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расширение для Google Gemini Notebook (NotebookLM). Добавляйте веб-страницы, видео и Shorts YouTube, комментарии, выделенный текст и целые плейлисты в блокноты в один клик, экспортируйте чаты в Markdown/PDF с цитатами, копируйте и удаляйте источники между блокнотами и подключайте десктопных AI-агентов (Claude Desktop, Cursor, VS Code, Claude Code) через локальный MCP-мост. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же блокнотом: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
+Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расширение для Google Gemini Notebook (NotebookLM). Добавляйте веб-страницы, видео и Shorts YouTube, комментарии, выделенный текст и целые плейлисты в блокноты в один клик, экспортируйте чаты в Markdown/PDF с цитатами, копируйте источники между блокнотами и массово удаляйте выбранные, и подключайте десктопных AI-агентов (Claude Desktop, Cursor, VS Code, Claude Code) через локальный MCP-мост. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же блокнотом: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
 
 ### Возможности
 
@@ -251,9 +260,18 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 - Chrome 120+ и Google-аккаунт со входом на `notebook.google.com`.
 - Для опционального локального MCP-моста: Node.js ≥ 18.
 
+### Типовые задачи
+
+- **Подключить Google NotebookLM (Gemini Notebook) к Claude Desktop, Cursor, VS Code или Claude Code по MCP без выгрузки cookies:** включите локальный MCP-мост на вкладке *AI-агенты / MCP*, скопируйте 384-битный токен и установите пакет `.mcpb` в Claude Desktop или нажмите кнопку установки в 1 клик для Cursor / VS Code (либо `npx -y add-to-notebooklm-mcp`). Мост использует вашу живую сессию Chrome строго по `127.0.0.1` без сторонних серверов.
+- **Экспортировать чат NotebookLM в Markdown или PDF с цитатами:** откройте любой блокнот на `notebook.google.com` и нажмите *Экспорт MD* или *Экспорт PDF* в панели чата.
+- **Сохранить ответ или весь чат как источник:** нажмите *В источник* под нужным ответом (или *Чат → источник* в панели чата) и выберите текущий или другой блокнот.
+- **Перенести источники между блокнотами NotebookLM:** отметьте нужные источники в панели «Источники» и нажмите *Копировать* — веб-ссылки, YouTube и файлы Google Drive (Docs, Sheets, Slides) копируются нативно, локальные PDF — как извлечённый текст с предупреждением.
+- **Импортировать YouTube Shorts, плейлисты, каналы и комментарии зрителей в NotebookLM:** откройте видео, Short, плейлист или канал, нажмите иконку расширения, найдите нужный блокнот через поиск и выберите *Добавить* или *Парсить комментарии*.
+- **Быстро сохранить фрагмент текста с любого сайта (Highlight & Snipe):** выделите текст на странице, нажмите ПКМ и выберите отправку в Gemini Notebook (NotebookLM) как Markdown-источник с заголовком, ссылкой и датой.
+
 ### Поддержать проект
 
-Расширение полностью бесплатно и с открытым кодом. Добровольно поддержать разработку можно по ссылкам в [SUPPORT.md](SUPPORT.md).
+Расширение полностью бесплатно и с открытым кодом. Добровольно поддержать разработку можно через [Lava.top (карты мира и РФ, СБП, Apple Pay, PayPal)](https://app.lava.top/ai-handler) или другими способами (USDT EVM, ЮMoney) в [SUPPORT.md](SUPPORT.md).
 
 ### Лицензия
 

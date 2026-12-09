@@ -6,6 +6,12 @@ Add to NotebookLM is a free, open-source non-commercial project with no paid tie
 
 ## English
 
+### Card, Apple Pay & PayPal · Lava.top
+
+`https://app.lava.top/ai-handler`
+
+Worldwide cards ($/€), Apple Pay, PayPal, as well as Russian cards and SBP — any amount.
+
 ### USDT · EVM Networks
 
 One address for all EVM networks:
@@ -32,6 +38,12 @@ Any amount via card or YooMoney wallet.
 ## Русский
 
 Проект некоммерческий, бесплатный и открытый — без платных тарифов, подписок и ограничений функций. Если хочется поблагодарить автора, реквизиты ниже. Если нет — всё равно спасибо за доверие.
+
+### Картой (мир и РФ), СБП, Apple Pay, PayPal · Lava.top
+
+`https://app.lava.top/ai-handler`
+
+Карты банков мира ($/€), Apple Pay, PayPal, а также карты РФ и СБП — любая сумма.
 
 ### USDT · сети EVM
 

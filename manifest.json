@@ -58,7 +58,7 @@
   "content_scripts": [
     {
       "matches": ["https://notebook.google.com/*", "https://notebooklm.google.com/*"],
-      "js": ["content/notebooklm.js"],
+      "js": ["lib/notebooklm-export.js", "content/notebooklm.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

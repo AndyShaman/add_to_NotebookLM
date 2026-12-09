@@ -451,12 +451,13 @@ const NotebookLMAPI = {
 
   // Check if a Drive source is fresh (up-to-date with Google Drive)
   // Returns: true = fresh, false = stale, null = not a Drive source
+  // Rethrows network/RPC errors so callers can count failures accurately
   async checkSourceFreshness(sourceId, notebookId, tokens = null) {
+    const response = await this.rpc('yR9Yof', [null, [sourceId], [2]], `/notebook/${notebookId}`, tokens);
+    const lines = response.split('\n');
+    const dataLine = lines.find(line => line.includes('wrb.fr'));
+    if (!dataLine) return null;
     try {
-      const response = await this.rpc('yR9Yof', [null, [sourceId], [2]], `/notebook/${notebookId}`, tokens);
-      const lines = response.split('\n');
-      const dataLine = lines.find(line => line.includes('wrb.fr'));
-      if (!dataLine) return null;
       const parsed = JSON.parse(dataLine);
       const innerData = JSON.parse(parsed[0][2]);
       if (innerData && Array.isArray(innerData[0]) && innerData[0].length >= 2) {
@@ -517,13 +518,22 @@ const NotebookLMAPI = {
   async copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
     const activeTokens = tokens || this.tokens || (await this.getTokens());
     const notebook = await this.getNotebook(sourceNotebookId, activeTokens);
-    const idSet = new Set(Array.isArray(sourceIds) ? sourceIds : []);
-    const selected = (notebook.sources || []).filter(s => idSet.has(s.id));
+    const requestedIds = Array.isArray(sourceIds) ? [...new Set(sourceIds)] : [];
+    const sourcesById = new Map((notebook.sources || []).map(s => [s.id, s]));
+    const selected = [];
+    const skipped = [];
+    for (const id of requestedIds) {
+      const found = sourcesById.get(id);
+      if (found) {
+        selected.push(found);
+      } else {
+        skipped.push({ id, title: id, reason: 'not_found' });
+      }
+    }
     const plan = NotebookLMRPC.buildCopySourcePlan(selected);
 
     let copied = 0;
     let copiedAsText = 0;
-    const skipped = [];
     const errors = [];
 
     // 1. Batch copy URL & YouTube sources
@@ -602,7 +612,7 @@ const NotebookLMAPI = {
 
   // List chat conversations in a notebook (hPTbtc)
   async listConversations(notebookId, tokens = null) {
-    const response = await this.rpc('hPTbtc', [[], null, notebookId, 20], `/notebook/${notebookId}`, tokens);
+    const response = await this.rpc('hPTbtc', [[], null, notebookId, 50], `/notebook/${notebookId}`, tokens);
     return NotebookLMRPC.parseConversationList(response);
   },
 
@@ -620,7 +630,8 @@ const NotebookLMAPI = {
         notebookId,
         sources,
         conversationId: null,
-        turns: []
+        turns: [],
+        truncated: false
       };
     }
 
@@ -628,7 +639,7 @@ const NotebookLMAPI = {
     const latestConvId = sorted[0].id;
     const histResponse = await this.rpc(
       'khqZz',
-      [[], null, null, latestConvId, 100],
+      [[], null, null, latestConvId, 500],
       `/notebook/${notebookId}`,
       activeTokens
     );
@@ -639,7 +650,8 @@ const NotebookLMAPI = {
       notebookId,
       sources,
       conversationId: latestConvId,
-      turns
+      turns,
+      truncated: turns.length >= 500
     };
   },
 
@@ -738,6 +750,7 @@ let currentAuthuser = 0;
 // YouTube comments parse state
 let parseState = {
   active: false,
+  notebookId: null,
   videoId: null,
   progress: { fetched: 0, total: null, phase: 'idle' },
   cancelToken: null,
@@ -755,6 +768,7 @@ async function persistParseState() {
     await chrome.storage.session.set({
       [PARSE_STATE_KEY]: {
         active: parseState.active,
+        notebookId: parseState.notebookId || null,
         videoId: parseState.videoId,
         progress: parseState.progress,
         error: parseState.error,
@@ -851,8 +865,28 @@ async function handleMessage(request, sender) {
 
   // Get selected account from storage without clobbering explicit 0
   const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-  const authuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
-  currentAuthuser = authuser;
+  const globalAuthuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
+  currentAuthuser = globalAuthuser;
+
+  // For commands coming from a NotebookLM tab, bind authuser to that tab's URL (/u/N or ?authuser=N)
+  const tabBoundCommands = new Set([
+    'list-notebooks',
+    'create-notebook',
+    'delete-source',
+    'delete-sources',
+    'sync-drive-sources',
+    'get-notebook',
+    'get-sources',
+    'get-chat-history',
+    'get-copy-plan',
+    'copy-sources',
+    'save-chat-as-source',
+    'add-text-source'
+  ]);
+  const authuser =
+    tabBoundCommands.has(cmd) && sender?.tab?.url
+      ? NotebookLMRPC.resolveAuthuserFromUrl(sender.tab.url, globalAuthuser)
+      : globalAuthuser;
 
   // Commands that don't require tokens
   const noTokenCommands = [
@@ -956,6 +990,7 @@ async function handleMessage(request, sender) {
         if (stored && stored.active) {
           const interrupted = {
             active: false,
+            notebookId: stored.notebookId || null,
             videoId: stored.videoId,
             progress: { ...stored.progress, phase: 'error' },
             error: { code: 'INTERRUPTED', message: 'Parsing was interrupted (service worker restarted)' },
@@ -977,6 +1012,7 @@ async function handleMessage(request, sender) {
 
       return {
         active: parseState.active,
+        notebookId: parseState.notebookId || null,
         videoId: parseState.videoId,
         progress: parseState.progress,
         error: parseState.error,
@@ -1005,7 +1041,7 @@ async function handleMessage(request, sender) {
       if (parseState.active) {
         return { error: 'Parse already in progress' };
       }
-      doParseComments(params.notebookId, params.videoId, params.tabId);
+      doParseComments(params.notebookId, params.videoId, params.tabId, authuser);
       return { started: true };
 
     case 'mcp-get-status':
@@ -1105,7 +1141,11 @@ async function addSources(notebookId, urls, tokens = null) {
 async function addTextSource(notebookId, text, title, tokens = null) {
   try {
     await NotebookLMAPI.addTextSource(notebookId, text, title, tokens);
-    return { success: true };
+    const authuser = tokens ? tokens.authuser : currentAuthuser;
+    return {
+      success: true,
+      notebookUrl: NotebookLMAPI.getNotebookUrl(notebookId, authuser)
+    };
   } catch (error) {
     return { error: error.message };
   }
@@ -1170,8 +1210,11 @@ async function syncDriveSources(notebookId, tokens = null) {
     const results = { synced: 0, fresh: 0, skipped: 0, errors: 0, total: sources.length };
 
     for (const source of sources) {
+      if (!source.canSync) {
+        results.skipped++;
+        continue;
+      }
       try {
-        // Check freshness via RPC — returns null for non-Drive sources
         const isFresh = await NotebookLMAPI.checkSourceFreshness(source.id, notebookId, tokens);
         if (isFresh === null) {
           results.skipped++;
@@ -1206,8 +1249,15 @@ async function copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens
 async function getCopyPlan(sourceNotebookId, sourceIds, tokens = null) {
   try {
     const notebook = await NotebookLMAPI.getNotebook(sourceNotebookId, tokens);
-    const idSet = new Set(Array.isArray(sourceIds) ? sourceIds : []);
-    const selected = (notebook.sources || []).filter(s => idSet.has(s.id));
+    const requestedIds = Array.isArray(sourceIds) ? [...new Set(sourceIds)] : [];
+    const sourcesById = new Map((notebook.sources || []).map(s => [s.id, s]));
+    const selected = [];
+    let missingCount = 0;
+    for (const id of requestedIds) {
+      const found = sourcesById.get(id);
+      if (found) selected.push(found);
+      else missingCount++;
+    }
     const plan = NotebookLMRPC.buildCopySourcePlan(selected);
     const nativeCount = plan.items.filter(
       i => i.strategy === 'url' || i.strategy === 'youtube' || i.strategy === 'drive'
@@ -1218,7 +1268,8 @@ async function getCopyPlan(sourceNotebookId, sourceIds, tokens = null) {
       nativeCount,
       textCount,
       textFallbackCount: plan.textFallbackCount,
-      unsupportedCount: plan.unsupportedCount
+      unsupportedCount: plan.unsupportedCount,
+      missingCount
     };
   } catch (error) {
     return { error: error.message };
@@ -1235,27 +1286,68 @@ async function getChatHistory(notebookId, tokens = null) {
   }
 }
 
+const EXPORT_SESSION_TTL_MS = 15 * 60 * 1000;
+const EXPORT_SESSION_MAX_ENTRIES = 10;
+
 // Store export payload in storage.session and open standalone preview/print page
 async function openExportPreview(params) {
+  const id = `export_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let storedPayload = false;
   try {
-    const id = `export_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = Date.now();
+    // Prune expired export_* payloads and cap stored entries
+    try {
+      const allSession = await chrome.storage.session.get(null);
+      const exportEntries = Object.entries(allSession || {})
+        .filter(([key]) => key.startsWith('export_'))
+        .map(([key, val]) => ({
+          key,
+          createdAt: typeof val?.createdAt === 'number' ? val.createdAt : 0
+        }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+
+      const keysToRemove = [];
+      for (let i = 0; i < exportEntries.length; i++) {
+        const entry = exportEntries[i];
+        if (now - entry.createdAt > EXPORT_SESSION_TTL_MS || i >= EXPORT_SESSION_MAX_ENTRIES - 1) {
+          keysToRemove.push(entry.key);
+        }
+      }
+      if (keysToRemove.length > 0) {
+        await chrome.storage.session.remove(keysToRemove);
+      }
+    } catch (cleanupErr) {
+      // Non-fatal cleanup error
+    }
+
     const mode = params.mode || 'preview';
     const payload = {
       title: params.title || '',
       notebookId: params.notebookId || '',
       exportedAt: params.exportedAt || new Date().toISOString(),
+      createdAt: now,
       sources: Array.isArray(params.sources) ? params.sources : [],
       turns: Array.isArray(params.turns) ? params.turns : [],
       lang: params.lang || 'en',
       mode
     };
     await chrome.storage.session.set({ [id]: payload });
+    storedPayload = true;
     const url = chrome.runtime.getURL(
       `app/export-preview.html?id=${encodeURIComponent(id)}&mode=${encodeURIComponent(mode)}`
     );
-    await chrome.tabs.create({ url });
+    try {
+      await chrome.tabs.create({ url });
+    } catch (tabErr) {
+      await chrome.storage.session.remove(id).catch(() => {});
+      storedPayload = false;
+      throw tabErr;
+    }
     return { success: true, id };
   } catch (error) {
+    if (storedPayload) {
+      await chrome.storage.session.remove(id).catch(() => {});
+    }
     return { error: error.message };
   }
 }
@@ -1380,16 +1472,24 @@ async function saveToNotebookLMOriginal(title, urls, currentURL, notebookID, tok
 }
 
 // Fire-and-forget: fetch comments, format, send to NotebookLM
-async function doParseComments(notebookId, videoId, tabId) {
+async function doParseComments(notebookId, videoId, tabId, pinnedAuthuser = null) {
   const cancelToken = { cancelled: false };
-  parseState = {
+  let startAuthuser = pinnedAuthuser;
+  if (typeof startAuthuser !== 'number') {
+    const acctStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    startAuthuser = NotebookLMRPC.resolveSelectedAccountIndex(acctStorage);
+  }
+
+  const myRun = {
     active: true,
+    notebookId,
     videoId,
     progress: { fetched: 0, total: null, phase: 'fetching' },
     cancelToken,
     error: null,
     result: null
   };
+  parseState = myRun;
   await persistParseState();
 
   // Keep the service worker alive for the whole job: extension API calls reset
@@ -1401,13 +1501,13 @@ async function doParseComments(notebookId, videoId, tabId) {
     // Phase 1: Fetch metadata from DOM (no API key needed)
     // Pass videoId as fallback in case DOM extraction fails
     const metadata = await YouTubeCommentsAPI.getVideoMetadataFromDOM(tabId, videoId);
-    parseState.progress.total = metadata.commentCount;
+    if (parseState !== myRun || cancelToken.cancelled) return;
+    myRun.progress.total = metadata.commentCount;
     await persistParseState();
-
-    if (cancelToken.cancelled) return;
 
     // Load comments settings
     const settings = await chrome.storage.local.get(['commentsMode', 'commentsLimit', 'commentsIncludeReplies']);
+    if (parseState !== myRun || cancelToken.cancelled) return;
     const mode = settings.commentsMode || 'top';
     const includeReplies = settings.commentsIncludeReplies !== undefined ? settings.commentsIncludeReplies : (mode === 'top');
     // For 'top' mode: maxComments=0 (YouTube limits naturally to ~1000)
@@ -1417,9 +1517,10 @@ async function doParseComments(notebookId, videoId, tabId) {
     // Phase 2: Fetch comments via InnerTube API
     const comments = await YouTubeCommentsAPI.fetchAllComments(videoId, {
       progressCallback: ({ fetched, phase }) => {
-        parseState.progress.fetched = fetched;
+        if (parseState !== myRun || cancelToken.cancelled) return;
+        myRun.progress.fetched = fetched;
         if (phase === 'fetching_replies') {
-          parseState.progress.phase = 'fetching_replies';
+          myRun.progress.phase = 'fetching_replies';
         }
         // Throttled mirror: one write per 100 comments, not per page
         if (fetched - persistedFetched >= 100) {
@@ -1434,44 +1535,48 @@ async function doParseComments(notebookId, videoId, tabId) {
       includeReplies
     });
 
-    if (cancelToken.cancelled) return;
+    if (parseState !== myRun || cancelToken.cancelled) return;
 
     // Phase 3: Format to MD
-    parseState.progress.phase = 'formatting';
+    myRun.progress.phase = 'formatting';
     await persistParseState();
     const storage = await chrome.storage.sync.get(['language']);
+    if (parseState !== myRun || cancelToken.cancelled) return;
     const lang = storage.language || 'en';
     const parts = CommentsToMd.format(metadata, comments, { lang });
 
-    if (cancelToken.cancelled) return;
+    if (parseState !== myRun || cancelToken.cancelled) return;
 
-    // Phase 4: Send to NotebookLM
-    parseState.progress.phase = 'sending';
+    // Phase 4: Send to NotebookLM using the account pinned when parsing started
+    myRun.progress.phase = 'sending';
     await persistParseState();
-    // Refresh tokens before sending (parsing may have taken minutes)
-    const acctStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
-    const authuser = NotebookLMRPC.resolveSelectedAccountIndex(acctStorage);
-    const sendTokens = await NotebookLMAPI.getTokens(authuser);
+    // Refresh tokens for startAuthuser before sending (parsing may have taken minutes)
+    const sendTokens = await NotebookLMAPI.getTokens(startAuthuser);
+    if (parseState !== myRun || cancelToken.cancelled) return;
     for (let i = 0; i < parts.length; i++) {
-      if (cancelToken.cancelled) return;
+      if (parseState !== myRun || cancelToken.cancelled) return;
       await NotebookLMAPI.addTextSource(notebookId, parts[i].text, parts[i].title, sendTokens);
     }
 
+    if (parseState !== myRun || cancelToken.cancelled) return;
+
     // Done
-    parseState.progress.phase = 'done';
-    parseState.result = {
+    myRun.progress.phase = 'done';
+    myRun.result = {
       commentCount: comments.length,
       totalComments: metadata.commentCount,
       partCount: parts.length,
       videoTitle: metadata.title
     };
   } catch (e) {
+    if (parseState !== myRun) return;
     console.error('doParseComments error:', e);
-    parseState.progress.phase = 'error';
-    parseState.error = { code: e.code || 'UNKNOWN', message: e.message };
+    myRun.progress.phase = 'error';
+    myRun.error = { code: e.code || 'UNKNOWN', message: e.message };
   } finally {
     clearInterval(keepaliveId);
-    parseState.active = false;
+    if (parseState !== myRun) return;
+    myRun.active = false;
     await persistParseState();
   }
 }
@@ -1501,7 +1606,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       'language'
     ]);
     const lang = syncStorage.language || (chrome.i18n.getUILanguage ? chrome.i18n.getUILanguage() : 'en');
-    const pageUrl = info.pageUrl || tab?.url || '';
+    const pageUrl = info.frameUrl || info.pageUrl || tab?.url || '';
     const pageTitle = tab?.title || '';
 
     const snipe = NotebookLMExport.formatSnipeToMarkdown({
@@ -1527,18 +1632,40 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       }
     }
 
-    // Fallback: preserve snippet in storage.local and open app page so user can pick a notebook
+    // Fallback: preserve snippet under a unique per-snipe key and prune entries older than 24h
+    const snipeId = `snipe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const storageKey = `pendingSnipe_${snipeId}`;
+    const now = Date.now();
+    const SNIPE_TTL_MS = 24 * 60 * 60 * 1000;
+    try {
+      const allLocal = await chrome.storage.local.get(null);
+      const staleKeys = Object.entries(allLocal || {})
+        .filter(
+          ([k, v]) =>
+            k.startsWith('pendingSnipe_') &&
+            (!v || typeof v.createdAt !== 'number' || now - v.createdAt > SNIPE_TTL_MS)
+        )
+        .map(([k]) => k);
+      if (staleKeys.length > 0) {
+        await chrome.storage.local.remove(staleKeys);
+      }
+    } catch (cleanupErr) {
+      // Non-fatal cleanup error
+    }
+
     await chrome.storage.local.set({
-      pendingSnipe: {
+      [storageKey]: {
+        id: snipeId,
         title: snipe.title,
         text: snipe.text,
         pageUrl,
-        pageTitle
+        pageTitle,
+        createdAt: now
       }
     });
     flashActionBadge('!', '#FF9500', 3000);
     chrome.tabs.create({
-      url: chrome.runtime.getURL('app/app.html')
+      url: chrome.runtime.getURL(`app/app.html?snipeId=${encodeURIComponent(snipeId)}`)
     });
   }
 });
