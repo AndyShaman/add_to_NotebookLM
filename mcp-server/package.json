@@ -1,0 +1,39 @@
+{
+  "name": "add-to-notebooklm-mcp",
+  "version": "1.4.0",
+  "description": "Zero-dependency local MCP bridge server for the Add to NotebookLM (Gemini Notebook) Chrome extension",
+  "license": "MIT",
+  "author": "AndyShaman",
+  "homepage": "https://github.com/AndyShaman/add_to_NotebookLM#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AndyShaman/add_to_NotebookLM.git",
+    "directory": "mcp-server"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "add-to-notebooklm-mcp": "bin/add-to-notebooklm-mcp.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "notebooklm",
+    "gemini-notebook",
+    "claude-desktop",
+    "cursor",
+    "vscode",
+    "codex",
+    "antigravity",
+    "windsurf",
+    "cherry-studio",
+    "ai-agents"
+  ],
+  "dependencies": {}
+}

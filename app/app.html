@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Add to NotebookLM</title>
+  <title>Add to NotebookLM · Gemini Notebook</title>
   <style>
     /* ===== CSS Variables - Light Theme ===== */
     :root {
       /* Backgrounds */
+      --bg-solid: #e4e8ec;
       --bg-body: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
       --bg-card: rgba(255, 255, 255, 0.7);
       --bg-card-hover: rgba(255, 255, 255, 0.85);
@@ -51,6 +52,7 @@
 
     /* ===== Dark Theme ===== */
     [data-theme="dark"] {
+      --bg-solid: #1c1c1e;
       --bg-body: linear-gradient(135deg, #1c1c1e 0%, #2c2c2e 100%);
       --bg-card: rgba(44, 44, 46, 0.7);
       --bg-card-hover: rgba(58, 58, 60, 0.8);
@@ -61,7 +63,7 @@
 
       --text-primary: #f5f5f7;
       --text-secondary: #a1a1a6;
-      --text-muted: #6e6e73;
+      --text-muted: #8e8e93;
 
       --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.3);
     }
@@ -73,9 +75,15 @@
       padding: 0;
     }
 
+    html {
+      background-color: var(--bg-solid);
+      min-height: 100%;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
-      background: var(--bg-body);
+      background-color: var(--bg-solid);
+      background-image: var(--bg-body);
       background-attachment: fixed;
       color: var(--text-primary);
       min-height: 100vh;
@@ -131,9 +139,14 @@
 
     .tab {
       flex: 1;
-      padding: 12px 20px;
-      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 12px 12px;
+      font-size: 13px;
       font-weight: 600;
+      white-space: nowrap;
       background: transparent;
       border: none;
       border-radius: var(--radius-md);
@@ -188,6 +201,107 @@
       margin-bottom: 8px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+    }
+
+    .notebook-search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .notebook-search {
+      width: 100%;
+      padding: 10px 64px 10px 14px;
+      font-size: 14px;
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      color: var(--text-primary);
+      transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .notebook-search:focus {
+      outline: none;
+      border-color: var(--accent-primary);
+      box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.15);
+    }
+
+    .notebook-search::placeholder {
+      color: var(--text-muted);
+    }
+
+    .notebook-search-count {
+      position: absolute;
+      right: 34px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .notebook-search-clear {
+      position: absolute;
+      right: 10px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+
+    .notebook-search-clear:hover {
+      color: var(--text-primary);
+      background: var(--bg-card-hover);
+    }
+
+    .snipe-preview {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      background: var(--bg-input);
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin: 10px 0 14px 0;
+      max-height: 140px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+
+    .about-support-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .about-support-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color var(--transition-fast);
+    }
+
+    .about-support-link:hover {
+      color: var(--text-primary);
+      text-decoration: underline;
+    }
+
+    .about-support-sep {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .about-support-alt {
+      font-size: 12px;
+      color: var(--text-muted);
     }
 
     .form-select {
@@ -752,6 +866,184 @@
       margin-top: 20px;
     }
 
+    /* ===== MCP Bridge Panel ===== */
+    .btn {
+      text-decoration: none;
+    }
+
+    .btn-sm {
+      padding: 10px 16px;
+      font-size: 13px;
+    }
+
+    .mcp-status-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      border: 1px solid var(--border-input);
+    }
+
+    .mcp-status-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .mcp-status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--text-muted);
+    }
+
+    .mcp-status-banner.is-connected .mcp-status-dot {
+      background: var(--accent-success);
+      box-shadow: 0 0 0 4px rgba(52, 199, 89, 0.2);
+    }
+
+    .mcp-status-banner.is-waiting .mcp-status-dot,
+    .mcp-status-banner.is-connecting .mcp-status-dot {
+      background: var(--accent-warning);
+      box-shadow: 0 0 0 4px rgba(255, 149, 0, 0.2);
+    }
+
+    .mcp-status-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .mcp-status-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .mcp-notice {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(0, 122, 255, 0.08);
+      border: 1px solid rgba(0, 122, 255, 0.18);
+    }
+
+    .mcp-warning {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 149, 0, 0.1);
+      border: 1px solid rgba(255, 149, 0, 0.28);
+    }
+
+    .mcp-token-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .mcp-input {
+      flex: 1;
+      min-width: 180px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+      border: 1px solid var(--border-input);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      color: var(--text-primary);
+    }
+
+    .mcp-port-input {
+      width: 120px;
+      flex: 0 0 120px;
+      min-width: 120px;
+    }
+
+    .mcp-setup-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      margin-top: 20px;
+    }
+
+    .mcp-setup-card {
+      padding: 16px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-input);
+      border: 1px solid var(--border-input);
+    }
+
+    .mcp-setup-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+
+    .mcp-setup-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .mcp-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .mcp-code-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card);
+      border: 1px solid var(--border-input);
+    }
+
+    .mcp-code-row code {
+      font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+      font-size: 13px;
+      color: var(--text-primary);
+      word-break: break-all;
+    }
+
+    .mcp-code-block {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-card);
+      border: 1px solid var(--border-input);
+      font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+      overflow-x: auto;
+      white-space: pre;
+    }
+
     /* ===== Hidden ===== */
     .hidden {
       display: none !important;
@@ -772,7 +1064,7 @@
       }
 
       .tab {
-        flex: 1 0 calc(33% - 8px);
+        flex: 1 0 calc(50% - 8px);
         padding: 10px 12px;
         font-size: 13px;
       }
@@ -782,10 +1074,10 @@
 <body>
   <div class="container">
     <div class="header">
-      <img src="../icons/icon48.png" alt="NotebookLM">
+      <img src="../icons/icon48.png" alt="Gemini Notebook (NotebookLM)">
       <div>
         <h1>📔 <span data-i18n="app_title">Add to NotebookLM</span></h1>
-        <p data-i18n="app_description">Your toolkit for working with NotebookLM</p>
+        <p data-i18n="app_description">Your toolkit for working with Gemini Notebook (NotebookLM)</p>
       </div>
     </div>
 
@@ -794,12 +1086,25 @@
       <button class="tab" data-tab="tabs">🗂️ <span data-i18n="bulk_tabsTab">Browser Tabs</span></button>
       <button class="tab active" data-tab="links">📝 <span data-i18n="bulk_linksTab">Links</span></button>
       <button class="tab" data-tab="settings">⚙️ <span data-i18n="bulk_settingsTab">Settings</span></button>
+      <button class="tab" data-tab="mcp">🤖 <span data-i18n="mcp_tab">AI Agents / MCP</span></button>
     </div>
 
     <!-- Notebook Selection -->
     <div class="card">
       <div class="card-title">📔 <span data-i18n="bulk_selectNotebook">Select Notebook</span></div>
       <div class="form-group">
+        <div class="notebook-search-wrap">
+          <input
+            type="text"
+            id="notebook-search"
+            class="notebook-search"
+            data-i18n-placeholder="popup_searchNotebooks"
+            placeholder="Search notebooks..."
+            autocomplete="off"
+          >
+          <span id="notebook-search-count" class="notebook-search-count hidden"></span>
+          <button type="button" id="notebook-search-clear" class="notebook-search-clear hidden" aria-label="Clear">×</button>
+        </div>
         <select id="notebook-select" class="form-select">
           <option value="" data-i18n="popup_loadingNotebooks">Loading notebooks...</option>
         </select>
@@ -807,6 +1112,21 @@
       <button id="new-notebook-btn" class="btn btn-secondary">
         ➕ <span data-i18n="bulk_createNewNotebook">Create New Notebook</span>
       </button>
+    </div>
+
+    <!-- Pending Highlight & Snipe Card (shown when direct snipe needs notebook selection) -->
+    <div id="pending-snipe-card" class="card hidden">
+      <div class="card-title">✂️ <span data-i18n="snipe_pendingTitle">Saved text snippet ready to import</span></div>
+      <div id="pending-snipe-title" style="font-weight: 600; font-size: 14px;"></div>
+      <div id="pending-snipe-preview" class="snipe-preview"></div>
+      <div class="actions" style="margin-top: 0;">
+        <button id="import-snipe-btn" class="btn btn-primary" disabled>
+          ✂️ <span data-i18n="snipe_importBtn">Save snippet to selected notebook</span>
+        </button>
+        <button id="dismiss-snipe-btn" class="btn btn-secondary">
+          <span data-i18n="popup_cancel">Cancel</span>
+        </button>
+      </div>
     </div>
 
     <!-- Links Tab Content -->
@@ -906,16 +1226,23 @@ https://notion.so/page
       <div class="form-group">
         <label class="checkbox-label">
           <input type="checkbox" id="enable-bulk-delete" checked>
-          <span data-i18n="settings_enableBulkDelete">Enable bulk delete button in NotebookLM</span>
+          <span data-i18n="settings_enableBulkDelete">Enable bulk delete button in Gemini Notebook (NotebookLM)</span>
         </label>
-        <div class="link-count" data-i18n="settings_bulkDeleteHint">Shows a delete button when you select multiple sources in NotebookLM</div>
+        <div class="link-count" data-i18n="settings_bulkDeleteHint">Shows a delete button when you select multiple sources in Gemini Notebook (NotebookLM)</div>
+      </div>
+
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="enable-sync-drive" checked>
+          <span data-i18n="settings_enableSyncDrive">Enable Drive sync button in Gemini Notebook (NotebookLM)</span>
+        </label>
+        <div class="link-count" data-i18n="settings_syncDriveHint">Shows a sync button to refresh Google Docs and Sheets sources in Gemini Notebook (NotebookLM)</div>
       </div>
 
       <div class="settings-section">
         <div class="card-title">📺 <span data-i18n="settings_youtube">YouTube Settings</span></div>
         <div class="link-count" style="margin-bottom: 16px;" data-i18n="settings_youtubeHint">
-          For YouTube playlists and channels, use the buttons that appear directly on YouTube pages.
-          The extension will automatically extract video URLs using YouTube's InnerTube API.
+          Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos — or import comments from individual videos and Shorts.
         </div>
 
         <div class="form-group">
@@ -979,11 +1306,166 @@ https://notion.so/page
 
         <div style="margin-top: 20px;">
           <button class="btn btn-secondary" id="open-notebooklm-btn">
-            📔 <span data-i18n="settings_openNotebookLM">Open NotebookLM</span>
+            📔 <span data-i18n="settings_openNotebookLM">Open Gemini Notebook (NotebookLM)</span>
           </button>
         </div>
 
+        <div class="about-support-row">
+          <a href="https://app.lava.top/ai-handler" target="_blank" rel="noopener noreferrer" class="about-support-link">
+            <span>♡</span> <span data-i18n="about_support">Support project (optional)</span>
+          </a>
+          <span class="about-support-sep" aria-hidden="true">·</span>
+          <a href="https://github.com/AndyShaman/add_to_NotebookLM/blob/main/SUPPORT.md" target="_blank" rel="noopener noreferrer" class="about-support-link about-support-alt" data-i18n="about_supportAlt">USDT / YooMoney</a>
+        </div>
+
         <div class="about-trademark" data-i18n="about_trademark">NotebookLM and Gemini are trademarks of Google LLC. This extension is an independent project, not affiliated with Google.</div>
+      </div>
+    </div>
+
+    <!-- AI Agents / MCP Tab Content -->
+    <div id="mcp-panel" class="card hidden">
+      <div class="card-title">🤖 <span data-i18n="mcp_title">Local MCP Bridge for AI Agents</span></div>
+
+      <!-- Connection Status Banner -->
+      <div id="mcp-status" class="mcp-status-banner">
+        <div class="mcp-status-left">
+          <span class="mcp-status-dot" aria-hidden="true"></span>
+          <div>
+            <div id="mcp-status-label" class="mcp-status-text" data-i18n="mcp_statusDisabled">Bridge disabled</div>
+            <div id="mcp-sessions-label" class="mcp-status-sub"></div>
+          </div>
+        </div>
+        <button type="button" id="mcp-reconnect-btn" class="btn btn-secondary btn-sm">
+          ↻ <span data-i18n="mcp_reconnect">Reconnect</span>
+        </button>
+      </div>
+
+      <!-- Enable Bridge Toggle (off by default) -->
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="mcp-enabled">
+          <span data-i18n="mcp_enableBridge">Enable Local MCP Bridge</span>
+        </label>
+        <div class="mcp-notice" data-i18n="mcp_dataFlowNotice">
+          Runs strictly locally on 127.0.0.1. Notebook data is shared only with the desktop AI agent you connect — never with the extension developer. Note: the connected agent may send tool results to its configured AI provider under that agent's and provider's privacy policy.
+        </div>
+      </div>
+
+      <!-- Allow Delete Toggle (off by default) -->
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="mcp-allow-delete">
+          <span data-i18n="mcp_allowDelete">Allow agent to delete sources</span>
+        </label>
+        <div class="mcp-warning" data-i18n="mcp_allowDeleteWarning">
+          Off by default for safety. Enable only when you explicitly want a connected AI agent to remove sources from your notebooks.
+        </div>
+      </div>
+
+      <!-- Allow Active Tab PDF Capture Toggle (off by default) -->
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" id="mcp-allow-tab-pdf">
+          <span data-i18n="mcp_allowTabPdf">Allow agent to capture active tab as PDF</span>
+        </label>
+        <div class="mcp-warning" data-i18n="mcp_allowTabPdfWarning">
+          Off by default for safety. Enable only when you explicitly want a connected AI agent to capture your currently focused http(s) tab as PDF (shows Chrome's debugger banner during capture).
+        </div>
+      </div>
+
+      <!-- Bridge Token & Port -->
+      <div class="settings-section">
+        <div class="form-group">
+          <label class="form-label" for="mcp-token-input" data-i18n="mcp_tokenLabel">Bridge Token (384-bit HMAC-SHA384 secret):</label>
+          <div class="mcp-token-row">
+            <input type="password" id="mcp-token-input" class="mcp-input" readonly autocomplete="off" spellcheck="false">
+            <button type="button" id="mcp-toggle-token-btn" class="btn btn-secondary btn-sm">
+              <span data-i18n="mcp_showToken">Show</span>
+            </button>
+            <button type="button" id="mcp-copy-token-btn" class="btn btn-secondary btn-sm">
+              📋 <span data-i18n="mcp_copyToken">Copy token</span>
+            </button>
+            <button type="button" id="mcp-rotate-token-btn" class="btn btn-secondary btn-sm">
+              🔄 <span data-i18n="mcp_rotateToken">Rotate token</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group" style="margin-bottom: 0;">
+          <label class="form-label" for="mcp-port-input" data-i18n="mcp_portLabel">Local port (127.0.0.1):</label>
+          <div class="mcp-token-row">
+            <input type="number" id="mcp-port-input" class="mcp-input mcp-port-input" min="1024" max="65535" value="18423">
+            <button type="button" id="mcp-save-port-btn" class="btn btn-secondary btn-sm">
+              <span data-i18n="mcp_savePort">Save port</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Setup Options -->
+      <div class="mcp-setup-grid">
+        <!-- 1. Quick Agent Prompt -->
+        <div class="mcp-setup-card">
+          <div class="mcp-setup-title">💬 <span data-i18n="mcp_promptTitle">Quick Setup Prompt for Any AI Agent</span></div>
+          <div class="mcp-setup-desc" data-i18n="mcp_promptDesc">
+            Works with ANY desktop MCP client — Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cline, Cherry Studio, Qwen / DeepSeek clients, and more. Paste this 3-line instruction into your agent (or use the token-free option to paste the secret locally).
+          </div>
+          <div class="mcp-btn-row">
+            <button type="button" id="mcp-copy-prompt-btn" class="btn btn-primary btn-sm">
+              📋 <span data-i18n="mcp_copyPrompt">Copy prompt for agent</span>
+            </button>
+            <button type="button" id="mcp-copy-prompt-safe-btn" class="btn btn-secondary btn-sm">
+              🔒 <span data-i18n="mcp_copyPromptSafe">Copy prompt without token</span>
+            </button>
+            <button type="button" id="mcp-copy-config-btn" class="btn btn-secondary btn-sm">
+              { } <span data-i18n="mcp_copyConfig">Copy JSON config</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Claude Desktop (.mcpb) -->
+        <div class="mcp-setup-card">
+          <div class="mcp-setup-title">📦 <span data-i18n="mcp_claudeTitle">Claude Desktop (.mcpb bundle)</span></div>
+          <div class="mcp-setup-desc" data-i18n="mcp_claudeDesc">
+            Download the .mcpb bundle, double-click to install in Claude Desktop, and paste your copied token into Bridge Token.
+          </div>
+          <div class="mcp-btn-row">
+            <a id="mcp-download-mcpb" class="btn btn-primary btn-sm" href="https://github.com/AndyShaman/add_to_NotebookLM/releases/latest/download/add-to-notebooklm.mcpb" target="_blank" rel="noopener noreferrer">
+              ⬇ <span data-i18n="mcp_downloadMcpb">Download .mcpb for Claude Desktop</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- 3. 1-Click Install: Cursor & VS Code -->
+        <div class="mcp-setup-card">
+          <div class="mcp-setup-title">⚡ <span data-i18n="mcp_ideTitle">1-Click Install: Cursor & VS Code</span></div>
+          <div class="mcp-setup-desc" data-i18n="mcp_ideDesc">
+            Requires Node.js 18+. The launch command is tailored automatically for your operating system.
+          </div>
+          <div class="mcp-btn-row">
+            <a id="mcp-cursor-deeplink" class="btn btn-secondary btn-sm" href="#">
+              ↗ <span data-i18n="mcp_installCursor">Install in Cursor</span>
+            </a>
+            <a id="mcp-vscode-deeplink" class="btn btn-secondary btn-sm" href="#">
+              ↗ <span data-i18n="mcp_installVscode">Install in VS Code</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- 4. CLI / Manual Command -->
+        <div class="mcp-setup-card">
+          <div class="mcp-setup-title">⌨️ <span data-i18n="mcp_cliTitle">Any MCP Client / CLI (Codex, Antigravity, Windsurf, Cherry Studio, Qwen…)</span></div>
+          <div class="mcp-setup-desc" data-i18n="mcp_cliDesc">
+            Standard MCP stdio server via npx (zero dependencies, Node.js 18+). Works with any MCP-compatible desktop AI agent — multiple agents share one local port automatically.
+          </div>
+          <div class="mcp-code-row">
+            <code id="mcp-cli-command">npx -y add-to-notebooklm-mcp</code>
+            <button type="button" id="mcp-copy-cli-btn" class="btn btn-secondary btn-sm">
+              📋 <span data-i18n="mcp_copyCli">Copy command</span>
+            </button>
+          </div>
+          <pre id="mcp-config-preview" class="mcp-code-block"></pre>
+        </div>
       </div>
     </div>
 
@@ -1000,6 +1482,8 @@ https://notion.so/page
   </div>
 
   <script src="../lib/i18n.js"></script>
+  <script src="../lib/notebook-picker.js"></script>
+  <script src="../lib/mcp-protocol.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

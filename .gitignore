@@ -35,9 +35,8 @@ dist/
 # Local development
 *.log
 *.local
-
-# Test files
-test/
-tests/
-__tests__/
 tg-post.md
+
+# Local scratch tests (keep tracked tests/ visible)
+test/
+__tests__/

@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Add to NotebookLM: YouTube & Web Importer",
+    "message": "Add to NotebookLM · Gemini Notebook",
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "100% free, no limits. Bulk import YouTube videos, playlists, comments and web pages to NotebookLM. No premium tier, no account.",
+    "message": "Free, no limits. Import YouTube, Shorts, playlists, comments & web to Gemini Notebook (NotebookLM). Export chats, copy sources.",
     "description": "Extension description"
   },
   "popup_currentPage": {
@@ -68,7 +68,7 @@
     "description": "Partial result: notebook created but source not added"
   },
   "popup_loginRequired": {
-    "message": "Please login to NotebookLM first",
+    "message": "Please login to Gemini Notebook (NotebookLM) first",
     "description": "Login required message"
   },
   "popup_noNotebooks": {
@@ -136,7 +136,7 @@
     "description": "App page title"
   },
   "app_description": {
-    "message": "Your toolkit for working with NotebookLM",
+    "message": "Your toolkit for working with Gemini Notebook (NotebookLM)",
     "description": "App page description"
   },
   "bulk_title": {
@@ -144,7 +144,7 @@
     "description": "Bulk import page title"
   },
   "bulk_description": {
-    "message": "Import multiple links to NotebookLM at once",
+    "message": "Import multiple links to Gemini Notebook (NotebookLM) at once",
     "description": "Bulk import description"
   },
   "bulk_linksTab": {
@@ -224,7 +224,7 @@
     "description": "Account setting label"
   },
   "settings_accountHint": {
-    "message": "Select which Google account to use for NotebookLM",
+    "message": "Select which Google account to use for Gemini Notebook (NotebookLM)",
     "description": "Account setting hint"
   },
   "settings_autoOpen": {
@@ -236,7 +236,7 @@
     "description": "YouTube settings title"
   },
   "settings_youtubeHint": {
-    "message": "For YouTube playlists and channels, use the buttons that appear directly on YouTube pages. The extension will automatically extract video URLs using YouTube's InnerTube API.",
+    "message": "Open any YouTube video, Shorts, playlist, or channel and click the extension icon to import videos — or import comments from individual videos and Shorts.",
     "description": "YouTube settings hint"
   },
   "settings_about": {
@@ -244,11 +244,11 @@
     "description": "About section title"
   },
   "settings_aboutText": {
-    "message": "Chrome extension for importing YouTube videos, playlists, channels, web pages and comments into Google NotebookLM. Supports bulk import and multiple Google accounts.",
+    "message": "Chrome extension for importing YouTube videos, Shorts, playlists, channels, web pages, text snippets and comments into Gemini Notebook (NotebookLM). Supports chat export, source copy/delete, Drive sync and multiple Google accounts.",
     "description": "About text"
   },
   "settings_openNotebookLM": {
-    "message": "Open NotebookLM",
+    "message": "Open Gemini Notebook (NotebookLM)",
     "description": "Open NotebookLM button"
   },
   "settings_accountChanged": {
@@ -276,11 +276,11 @@
     "description": "Tabs plural"
   },
   "settings_enableBulkDelete": {
-    "message": "Enable bulk delete button in NotebookLM",
+    "message": "Enable bulk delete button in Gemini Notebook (NotebookLM)",
     "description": "Bulk delete setting label"
   },
   "settings_bulkDeleteHint": {
-    "message": "Shows a delete button when you select multiple sources in NotebookLM",
+    "message": "Shows a delete button when you select multiple sources in Gemini Notebook (NotebookLM)",
     "description": "Bulk delete setting hint"
   },
   "comments_parseComments": {
@@ -304,7 +304,7 @@
     "description": "Formatting comments progress"
   },
   "comments_sending": {
-    "message": "Sending to NotebookLM...",
+    "message": "Sending to Gemini Notebook (NotebookLM)...",
     "description": "Sending comments to NotebookLM"
   },
   "comments_commentsDisabled": {
@@ -388,11 +388,11 @@
     "description": "PDF capture error"
   },
   "settings_enableSyncDrive": {
-    "message": "Enable Drive sync button in NotebookLM",
+    "message": "Enable Drive sync button in Gemini Notebook (NotebookLM)",
     "description": "Drive sync setting label"
   },
   "settings_syncDriveHint": {
-    "message": "Shows a sync button to refresh Google Docs and Sheets sources in NotebookLM",
+    "message": "Shows a sync button to refresh Google Docs and Sheets sources in Gemini Notebook (NotebookLM)",
     "description": "Drive sync setting hint"
   },
   "about_trademark": {
@@ -408,7 +408,7 @@
     "description": "Onboarding features section title"
   },
   "onboarding_feature1": {
-    "message": "Add any page or YouTube video to Gemini Notebook (NotebookLM) in one click.",
+    "message": "Add any page, YouTube video, or Shorts to Gemini Notebook (NotebookLM) in one click.",
     "description": "Onboarding feature: one-click add"
   },
   "onboarding_feature2": {
@@ -416,12 +416,12 @@
     "description": "Onboarding feature: bulk import"
   },
   "onboarding_feature3": {
-    "message": "Import YouTube comments for audience analysis.",
-    "description": "Onboarding feature: comments import"
+    "message": "Import YouTube & Shorts comments, export chats to Markdown/PDF, or save answers as sources.",
+    "description": "Onboarding feature: comments import and chat export"
   },
   "onboarding_feature4": {
-    "message": "Bulk delete sources in a notebook.",
-    "description": "Onboarding feature: bulk delete"
+    "message": "Copy sources between notebooks, bulk-delete selected sources, and sync Google Drive.",
+    "description": "Onboarding feature: bulk copy, delete and Drive sync"
   },
   "onboarding_quickStartTitle": {
     "message": "Quick start",
@@ -467,6 +467,10 @@
     "message": "No links found on this page",
     "description": "Message shown when the page has no links to grab"
   },
+  "popup_permissionDenied": {
+    "message": "Permission for this YouTube domain is required to parse comments.",
+    "description": "Error shown when user denies optional YouTube host permission"
+  },
   "bulk_loadFromRss": {
     "message": "Load from RSS",
     "description": "Load feed button text"
@@ -508,5 +512,251 @@
   "review_later": {
     "message": "Not now",
     "description": "Button that dismisses the review request"
+  },
+  "popup_searchNotebooks": {
+    "message": "Search notebooks...",
+    "description": "Notebook search input placeholder"
+  },
+  "popup_noMatchingNotebooks": {
+    "message": "No matching notebooks",
+    "description": "Shown when notebook search yields no results"
+  },
+  "contextMenu_sendPage": {
+    "message": "📔 Send to Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for page or link"
+  },
+  "contextMenu_snipeSelection": {
+    "message": "✂️ Save selection to Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for Highlight & Snipe text selection"
+  },
+  "about_support": {
+    "message": "Support project (optional)",
+    "description": "Voluntary support link in Settings About"
+  },
+  "about_supportAlt": {
+    "message": "USDT / YooMoney",
+    "description": "Secondary voluntary support methods link label"
+  },
+  "onboarding_support": {
+    "message": "Support project (optional)",
+    "description": "Voluntary support link in onboarding"
+  },
+  "onboarding_featureSnipe": {
+    "message": "Highlight & Snipe: select text on any page and send it straight as a source via right-click menu.",
+    "description": "Onboarding feature: Highlight & Snipe"
+  },
+  "snipe_pendingTitle": {
+    "message": "Saved text snippet ready to import",
+    "description": "Title for pending Highlight & Snipe card in app"
+  },
+  "snipe_importBtn": {
+    "message": "Save snippet to selected notebook",
+    "description": "Button to import pending text snippet"
+  },
+  "export_previewTitle": {
+    "message": "Chat Export Preview",
+    "description": "Export preview toolbar heading"
+  },
+  "export_printPdf": {
+    "message": "Print / Save as PDF",
+    "description": "Print to PDF button in export preview"
+  },
+  "export_downloadMd": {
+    "message": "Download .md",
+    "description": "Download Markdown button in export preview"
+  },
+  "export_copyMd": {
+    "message": "Copy Markdown",
+    "description": "Copy Markdown button in export preview"
+  },
+  "export_copied": {
+    "message": "Copied!",
+    "description": "Confirmation after copying Markdown"
+  },
+  "export_notFound": {
+    "message": "Export session not found or expired.",
+    "description": "Message when export session ID is missing"
+  },
+  "export_emptyChat": {
+    "message": "No chat messages to export.",
+    "description": "Message when chat has no turns"
+  },
+  "mcp_tab": {
+    "message": "AI Agents / MCP",
+    "description": "MCP bridge settings tab label"
+  },
+  "mcp_title": {
+    "message": "Local MCP Bridge for AI Agents",
+    "description": "MCP bridge panel heading"
+  },
+  "mcp_statusDisabled": {
+    "message": "Bridge disabled",
+    "description": "MCP status when bridge toggle is off"
+  },
+  "mcp_statusWaiting": {
+    "message": "Waiting for desktop AI agent on 127.0.0.1...",
+    "description": "MCP status when enabled and waiting for local hub"
+  },
+  "mcp_statusConnecting": {
+    "message": "Connecting to local MCP server...",
+    "description": "MCP status while opening loopback socket"
+  },
+  "mcp_statusConnected": {
+    "message": "Connected to local MCP bridge",
+    "description": "MCP status when connected to local hub"
+  },
+  "mcp_statusSuperseded": {
+    "message": "Connected in another Chrome profile — click Reconnect to take over",
+    "description": "MCP status when superseded by another Chrome profile"
+  },
+  "mcp_sessionsCount": {
+    "message": "Active agent sessions: $COUNT$",
+    "description": "Number of authenticated AI agent sessions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "mcp_reconnect": {
+    "message": "Reconnect",
+    "description": "Button to reconnect MCP bridge immediately"
+  },
+  "mcp_enableBridge": {
+    "message": "Enable Local MCP Bridge",
+    "description": "Master opt-in toggle for MCP bridge"
+  },
+  "mcp_dataFlowNotice": {
+    "message": "Runs strictly locally on 127.0.0.1. Notebook data is shared only with the desktop AI agent you connect — never with the extension developer. Note: the connected agent may send tool results to its configured AI provider under that agent's and provider's privacy policy.",
+    "description": "Privacy and data-flow notice for MCP bridge"
+  },
+  "mcp_allowDelete": {
+    "message": "Allow agent to delete sources",
+    "description": "Separate opt-in toggle allowing MCP delete_sources tool"
+  },
+  "mcp_allowDeleteWarning": {
+    "message": "Off by default for safety. Enable only when you explicitly want a connected AI agent to remove sources from your notebooks.",
+    "description": "Warning hint under allow delete toggle"
+  },
+  "mcp_allowTabPdf": {
+    "message": "Allow agent to capture active tab as PDF",
+    "description": "Separate opt-in toggle allowing MCP add_tab_pdf tool"
+  },
+  "mcp_allowTabPdfWarning": {
+    "message": "Off by default for safety. Enable only when you explicitly want a connected AI agent to capture your currently focused http(s) tab as PDF (shows Chrome's debugger banner during capture).",
+    "description": "Warning hint under allow active tab PDF toggle"
+  },
+  "mcp_tokenLabel": {
+    "message": "Bridge Token (384-bit HMAC-SHA384 secret):",
+    "description": "Secret bridge token label"
+  },
+  "mcp_showToken": {
+    "message": "Show",
+    "description": "Reveal secret token button"
+  },
+  "mcp_hideToken": {
+    "message": "Hide",
+    "description": "Mask secret token button"
+  },
+  "mcp_copyToken": {
+    "message": "Copy token",
+    "description": "Copy bridge token button"
+  },
+  "mcp_rotateToken": {
+    "message": "Rotate token",
+    "description": "Generate new bridge token and revoke old sessions"
+  },
+  "mcp_tokenCopied": {
+    "message": "Bridge token copied!",
+    "description": "Status message after copying token"
+  },
+  "mcp_tokenRotated": {
+    "message": "Token rotated. Previous agent sessions were disconnected.",
+    "description": "Status message after rotating token"
+  },
+  "mcp_portLabel": {
+    "message": "Local port (127.0.0.1):",
+    "description": "Local loopback port label"
+  },
+  "mcp_savePort": {
+    "message": "Save port",
+    "description": "Save custom port button"
+  },
+  "mcp_portSaved": {
+    "message": "Port updated!",
+    "description": "Status message after saving port"
+  },
+  "mcp_promptTitle": {
+    "message": "Quick Setup Prompt for Any AI Agent",
+    "description": "Card title for copyable agent prompt"
+  },
+  "mcp_promptDesc": {
+    "message": "Works with ANY desktop MCP client — Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cline, Cherry Studio, Qwen / DeepSeek clients, and more. Paste this 3-line instruction into your agent (or use the token-free option to paste the secret locally).",
+    "description": "Description for agent prompt card"
+  },
+  "mcp_copyPrompt": {
+    "message": "Copy prompt for agent",
+    "description": "Copy agent setup prompt including token"
+  },
+  "mcp_copyPromptSafe": {
+    "message": "Copy prompt without token",
+    "description": "Copy agent setup prompt with placeholder instead of token"
+  },
+  "mcp_copyConfig": {
+    "message": "Copy JSON config",
+    "description": "Copy standard mcpServers JSON config"
+  },
+  "mcp_promptCopied": {
+    "message": "Agent setup prompt copied!",
+    "description": "Toast after copying agent prompt"
+  },
+  "mcp_configCopied": {
+    "message": "JSON config copied!",
+    "description": "Toast after copying JSON config"
+  },
+  "mcp_claudeTitle": {
+    "message": "Claude Desktop (.mcpb bundle)",
+    "description": "Card title for Claude Desktop .mcpb bundle"
+  },
+  "mcp_claudeDesc": {
+    "message": "Download the .mcpb bundle, double-click to install in Claude Desktop, and paste your copied token into Bridge Token.",
+    "description": "Instructions for installing .mcpb in Claude Desktop"
+  },
+  "mcp_downloadMcpb": {
+    "message": "Download .mcpb for Claude Desktop",
+    "description": "Download link button for .mcpb"
+  },
+  "mcp_ideTitle": {
+    "message": "1-Click Install: Cursor & VS Code",
+    "description": "Card title for Cursor and VS Code deeplinks"
+  },
+  "mcp_ideDesc": {
+    "message": "Requires Node.js 18+. The launch command is tailored automatically for your operating system.",
+    "description": "Description for IDE 1-click deeplinks"
+  },
+  "mcp_installCursor": {
+    "message": "Install in Cursor",
+    "description": "Cursor 1-click install deeplink"
+  },
+  "mcp_installVscode": {
+    "message": "Install in VS Code",
+    "description": "VS Code 1-click install deeplink"
+  },
+  "mcp_cliTitle": {
+    "message": "Any MCP Client / CLI (Codex, Antigravity, Windsurf, Cherry Studio, Qwen…)",
+    "description": "Card title for CLI npx command"
+  },
+  "mcp_cliDesc": {
+    "message": "Standard MCP stdio server via npx (zero dependencies, Node.js 18+). Works with any MCP-compatible desktop AI agent — multiple agents share one local port automatically.",
+    "description": "Description for npx CLI command"
+  },
+  "mcp_copyCli": {
+    "message": "Copy command",
+    "description": "Copy npx command button"
+  },
+  "mcp_cliCopied": {
+    "message": "Command copied!",
+    "description": "Toast after copying CLI command"
   }
 }

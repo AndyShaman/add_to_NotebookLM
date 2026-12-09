@@ -18,7 +18,7 @@
 </head>
 <body>
 <h1>Privacy Policy — “Add to NotebookLM” Chrome Extension</h1>
-<p><em>Effective date: August 10, 2026</em></p>
+<p><em>Effective date: December 9, 2026</em></p>
 
 <p>“Add to NotebookLM” (the “Extension”) helps you add web pages, YouTube videos and
 YouTube comments as sources to your own Google Notebook (Gemini Notebook / NotebookLM)
@@ -28,10 +28,12 @@ advertising, no analytics and no telemetry.</p>
 
 <h2>Summary</h2>
 <ul>
-  <li>The Extension does not operate any servers. Your data is processed locally in your
-      browser and is transmitted to exactly one destination: <strong>Google's own services
-      within your own Google account</strong> (notebook.google.com), and only when you
-      explicitly trigger an action.</li>
+  <li>The Extension does not operate any servers. By default, your data is processed locally
+      in your browser and is transmitted to exactly one destination: <strong>Google's own
+      services within your own Google account</strong> (notebook.google.com), and only when
+      you explicitly trigger an action. If you optionally enable the <strong>Local MCP
+      Bridge</strong>, the Extension also communicates over loopback (<code>127.0.0.1</code>)
+      with the desktop AI agent you connect on your own computer.</li>
   <li>The developer receives nothing: no browsing data, no personal data, no usage
       statistics.</li>
   <li>Nothing is sold or shared with third parties. Ever.</li>
@@ -47,43 +49,98 @@ advertising, no analytics and no telemetry.</p>
   <li><strong>Titles and URLs of open tabs.</strong> Shown in the Extension's own UI when
       you use bulk tab import, so you can choose which tabs to add. Only the URLs of tabs
       you select are sent — to your Google Notebook.</li>
-  <li><strong>Page content as PDF.</strong> When you explicitly click “Add as PDF”, the
-      Extension captures the current page as a PDF using Chrome's debugger API
-      (<code>Page.printToPDF</code> only, attached for the duration of the capture and
-      detached immediately) and uploads the PDF to your Google Notebook. Chrome displays
-      a notice while the debugger is attached. No other debugging capability is used.</li>
+  <li><strong>Page content as PDF.</strong> When you explicitly click “Add as PDF” — or when
+      you explicitly enable both the optional Local MCP Bridge and the separate default-off
+      “Allow agent to capture active tab as PDF” toggle and a connected desktop AI agent invokes
+      <code>add_tab_pdf</code> — the Extension captures the currently focused <code>http(s)</code>
+      tab as a PDF using Chrome's debugger API (<code>Page.printToPDF</code> only, attached for
+      the duration of the capture and detached immediately) and uploads the PDF to your Google
+      Notebook. Chrome displays a visible debugger notice while the debugger is attached. No other
+      debugging capability is used.</li>
+  <li><strong>Highlighted text (Highlight &amp; Snipe).</strong> When you select text on a web
+      page and right-click to save it to your Google Notebook, the Extension formats the selected
+      text together with the page title, URL, and timestamp as Markdown and sends it to your
+      Google Notebook. If you need to pick a notebook first, the unsent snippet is held temporarily
+      in <code>chrome.storage.session</code> until you import or dismiss it, or until Chrome
+      closes.</li>
   <li><strong>YouTube comments and video metadata.</strong> When you explicitly run comment
       import on a YouTube video, comments are fetched, formatted locally and added as text
       sources to your Google Notebook.</li>
-  <li><strong>Settings.</strong> Language, theme, selected account and similar preferences
-      are kept in Chrome extension storage (locally, optionally synced by Chrome to your
-      own browser profile).</li>
+  <li><strong>Settings and temporary session state.</strong> Language, theme, selected account,
+      and optional MCP bridge preferences (including a locally generated bridge secret) are kept in
+      Chrome extension storage. Preferences may be synced by Chrome to your own browser profile,
+      while the local MCP bridge secret stays strictly in <code>chrome.storage.local</code> and is
+      never synced. Short-lived working entries — 15-minute chat export previews, unsent Highlight
+      &amp; Snipe snippets, and 5-minute MCP idempotency entries (storing a SHA-256 request payload
+      fingerprint plus cached tool result metadata such as notebook ID/URL or captured tab
+      URL/title, never raw source text) — are kept only in <code>chrome.storage.session</code> and
+      are cleared automatically upon expiration or when Chrome closes.</li>
+</ul>
+
+<h2>Optional Local MCP Bridge</h2>
+<p>The Extension includes an optional <strong>Local MCP Bridge</strong> (Model Context
+Protocol) for connecting any standard MCP-compatible desktop AI agent (such as Claude Desktop,
+Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cherry Studio, or Qwen/DeepSeek
+desktop clients) to your Google Notebook. This feature is <strong>disabled by default</strong>.</p>
+<ul>
+  <li>When you explicitly enable the bridge in the Extension's <em>AI Agents / MCP</em> tab,
+      the Extension connects over the local loopback interface (<code>127.0.0.1</code>,
+      default port <code>18423</code>) to a local MCP server running on the same computer.</li>
+  <li>Every connection is mutually authenticated using a locally generated 384-bit random
+      bridge secret stored in <code>chrome.storage.local</code> and <code>HMAC-SHA384</code>
+      challenge-response plus per-request and per-response signatures. The raw secret is never sent
+      over WebSocket frames or HTTP headers and is never transmitted automatically by the Extension
+      to the developer or any third-party server. Note that if you manually copy and paste a setup
+      prompt containing the bridge secret into a cloud AI chat, that prompt will be transmitted to
+      your chosen AI provider; the Extension UI also provides a token-free setup prompt option.</li>
+  <li>Source deletion via MCP is disabled by default behind a separate opt-in toggle.</li>
+  <li>Active-tab PDF capture via MCP (<code>add_tab_pdf</code>) is also disabled by default behind
+      a separate default-off opt-in toggle (“Allow agent to capture active tab as PDF”). Only when
+      you explicitly enable both the Local MCP Bridge and that toggle can a connected desktop AI
+      agent capture the currently focused <code>http(s)</code> tab via <code>chrome.debugger</code>
+      (<code>Page.printToPDF</code>, displaying Chrome's visible debugger banner).</li>
+  <li>Any notebook content or query results requested by the desktop AI agent you choose to
+      connect are handed only to that local agent on your computer and are governed by that
+      agent's own privacy policy and settings.</li>
 </ul>
 
 <h2>Authentication</h2>
-<p>The Extension does not collect, read or store your passwords, cookies or tokens.
-Requests to Google services are performed by your browser with the session cookies your
-browser already holds, the same way the Google Notebook web page itself works. Short-lived
-anti-CSRF request tokens provided by the Google Notebook page are used in memory to perform
-the actions you request and are not persisted.</p>
+<p>The Extension does not collect, read, or store your Google account passwords, browser session
+cookies, or Google authentication tokens. Requests to Google services are performed by your browser
+with the session cookies your browser already holds, the same way the Google Notebook web page
+itself works. Short-lived anti-CSRF request tokens provided by the Google Notebook page are used in
+memory only to perform the actions you request and are never persisted. Separately, if you open or
+enable the optional Local MCP Bridge, the Extension generates and stores a local random bridge
+secret solely in <code>chrome.storage.local</code> to authenticate loopback connections on your own
+computer.</p>
 
 <h2>Data sharing</h2>
-<p>The only recipient of any data is Google LLC — specifically, your own Google Notebook
-(notebook.google.com) and YouTube (www.youtube.com) — acting on your explicit request.
-Google's handling of that data is governed by
-<a href="https://policies.google.com/privacy">Google's Privacy Policy</a>.
-There are no other recipients. The developer does not sell or transfer user data to third
-parties; does not use user data for purposes unrelated to the Extension's single purpose
-(managing sources in your Google Notebook); and does not use user data to determine
+<p>By default, the only recipient of any data is Google LLC — specifically, your own Google
+Notebook (notebook.google.com) and YouTube (www.youtube.com) — acting on your explicit
+request. Google's handling of that data is governed by
+<a href="https://policies.google.com/privacy">Google's Privacy Policy</a>. If you explicitly
+enable the optional Local MCP Bridge, notebook data you request through your desktop AI
+agent is passed locally over <code>127.0.0.1</code> to that agent on your computer. There
+are no other recipients. The developer does not sell or transfer user data to third parties;
+does not use user data for purposes unrelated to the Extension's single purpose (managing
+sources and notebooks in your Google Notebook); and does not use user data to determine
 creditworthiness or for lending purposes.</p>
 
 <h2>Data retention</h2>
-<p>The Extension retains only local settings in Chrome extension storage. They are removed
-when you uninstall the Extension. The Extension keeps no copies of pages, PDFs or comments
-after they are handed to your Google Notebook.</p>
+<p>The Extension retains persistent settings in Chrome extension storage and, if used, the local
+MCP bridge secret in <code>chrome.storage.local</code> until you rotate/clear them or uninstall the
+Extension. Ephemeral operational entries in <code>chrome.storage.session</code> — specifically
+15-minute chat export previews, unsent Highlight &amp; Snipe snippets, and 5-minute MCP
+idempotency entries (SHA-256 request payload fingerprint plus cached tool result metadata, never
+raw source text) — are cleared automatically upon expiry or when Chrome closes. The Extension keeps
+no permanent copies of pages, PDFs, or comments after they are handed to your Google Notebook.</p>
 
 <h2>Security</h2>
-<p>All network requests go directly from your browser to Google over HTTPS.</p>
+<p>All remote network requests go directly from your browser to Google over HTTPS. When the
+optional Local MCP Bridge is enabled, local WebSocket connections are restricted to
+loopback (<code>127.0.0.1</code>), validated against the Extension's strict
+<code>chrome-extension://</code> Origin, and mutually authenticated with
+<code>HMAC-SHA384</code>.</p>
 
 <h2>Limited Use disclosure</h2>
 <p>The use of information received from Google APIs will adhere to the

@@ -16,7 +16,8 @@
 document.addEventListener('DOMContentLoaded', init);
 
 // DOM elements
-let notebookSelect, addBtn, addPdfBtn, newNotebookBtn, bulkBtn, tabsBtn, grabLinksBtn;
+let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount;
+let addBtn, addPdfBtn, newNotebookBtn, bulkBtn, tabsBtn, grabLinksBtn;
 let accountSelect, statusDiv, currentUrlDiv, settingsBtn, openNotebookBtn;
 let newNotebookModal, newNotebookInput, modalCancel, modalCreate;
 let parseCommentsBtn, parseProgress, parseProgressText, cancelParseBtn;
@@ -25,8 +26,13 @@ let parseCommentsBtn, parseProgress, parseProgressText, cancelParseBtn;
 let currentTab = null;
 let notebooks = [];
 let accounts = [];
-let youtubePageType = null; // 'video', 'playlist', 'channel', or null
+let selectedAccountIndex = 0;
+let notebookPicker = null;
+let youtubePageType = null; // 'video', 'playlist', 'playlist_video', 'channel', or null
 let youtubeVideoUrls = []; // For playlists/channels
+let isOperationBusy = false;
+let isParseActive = false;
+let activeParseNotebookId = null;
 
 async function init() {
   // Initialize localization first
@@ -36,6 +42,9 @@ async function init() {
 
   // Get DOM elements
   notebookSelect = document.getElementById('notebook-select');
+  notebookSearch = document.getElementById('notebook-search');
+  notebookSearchClear = document.getElementById('notebook-search-clear');
+  notebookSearchCount = document.getElementById('notebook-search-count');
   addBtn = document.getElementById('add-btn');
   addPdfBtn = document.getElementById('add-pdf-btn');
   newNotebookBtn = document.getElementById('new-notebook-btn');
@@ -72,6 +81,22 @@ async function init() {
   settingsBtn.addEventListener('click', openSettings);
   openNotebookBtn.addEventListener('click', handleOpenNotebook);
 
+  // Attach searchable notebook picker
+  if (window.NotebookPicker && notebookSearch) {
+    notebookPicker = NotebookPicker.attachSearchablePicker({
+      searchInput: notebookSearch,
+      clearBtn: notebookSearchClear,
+      selectEl: notebookSelect,
+      countHintEl: notebookSearchCount,
+      getNotebooks: () => notebooks,
+      formatOption: (nb) => `${nb.emoji} ${nb.name} (${nb.sources} ${t('common_sources', 'sources')})`,
+      emptyText: () => t('popup_noMatchingNotebooks', 'No matching notebooks'),
+      onSelect: () => {
+        syncActionButtons();
+      }
+    });
+  }
+
   // Load initial data
   await loadCurrentTab();
   await loadAccounts();
@@ -104,46 +129,36 @@ async function loadCurrentTab() {
   }
 }
 
-// Detect YouTube page type
+// Detect YouTube page type (including YouTube Shorts via NotebookLMRPC)
 function detectYouTubePageType(url) {
   youtubePageType = null;
   youtubeVideoUrls = [];
 
-  // Only www.youtube.com is covered by host_permissions — other subdomains
-  // (music, m) would fail on chrome.scripting.executeScript
-  if (!url.includes('www.youtube.com')) {
+  const detected = window.NotebookLMRPC ? NotebookLMRPC.detectYouTubePage(url) : null;
+  if (!detected) {
     return;
   }
 
-  // Check for playlist context first (even when watching a video from playlist)
-  const urlObj = new URL(url);
-  const hasPlaylistParam = urlObj.searchParams.has('list');
+  youtubePageType = detected.type;
 
-  if (url.includes('/playlist')) {
-    // Dedicated playlist page
-    youtubePageType = 'playlist';
+  if (detected.type === 'playlist') {
     const playlistText = t('popup_addPlaylist', 'Add Playlist to Notebook');
     addBtn.textContent = '';
     addBtn.append('📋 ', playlistText);
     const playlistLabel = t('popup_playlist', 'Playlist');
     currentUrlDiv.textContent = `📋 ${playlistLabel}: ${currentTab.title.replace(' - YouTube', '')}`;
-  } else if (url.includes('/watch') && hasPlaylistParam) {
-    // Watching a video from a playlist
-    youtubePageType = 'playlist_video';
+  } else if (detected.type === 'playlist_video') {
     const addAllText = t('popup_addAllPlaylist', 'Add All Playlist Videos');
     addBtn.textContent = '';
     addBtn.append('📋 ', addAllText);
     const videoFromPlaylist = t('popup_videoFromPlaylist', 'Video from Playlist');
     const clickToAdd = t('popup_clickToAddAll', 'Click to add all videos');
     currentUrlDiv.textContent = `📋 ${videoFromPlaylist} - ${clickToAdd}`;
-  } else if (url.includes('/watch')) {
-    // Single video
-    youtubePageType = 'video';
+  } else if (detected.type === 'video') {
     const addVideoText = t('popup_addVideo', 'Add Video to Notebook');
     addBtn.textContent = '';
     addBtn.append('➕ ', addVideoText);
-  } else if (url.includes('/@') || url.includes('/channel/') || url.includes('/c/')) {
-    youtubePageType = 'channel';
+  } else if (detected.type === 'channel') {
     const addChannelText = t('popup_addChannelVideos', 'Add Channel Videos to Notebook');
     addBtn.textContent = '';
     addBtn.append('📺 ', addChannelText);
@@ -151,9 +166,33 @@ function detectYouTubePageType(url) {
     currentUrlDiv.textContent = `📺 ${channelLabel}: ${currentTab.title.replace(' - YouTube', '')}`;
   }
 
-  // Show parse comments button for video pages
+  // Show parse comments button for video & Shorts pages
   if (youtubePageType === 'video' || youtubePageType === 'playlist_video') {
     updateParseButtonState();
+  }
+}
+
+function syncActionButtons() {
+  const hasVal = Boolean(notebookSelect && notebookSelect.value);
+  const busy = isOperationBusy || isParseActive;
+  if (addBtn) addBtn.disabled = busy || !hasVal;
+  if (addPdfBtn) addPdfBtn.disabled = busy || !hasVal;
+  if (youtubePageType === 'video' || youtubePageType === 'playlist_video') {
+    updateParseButtonState();
+  }
+}
+
+function resetSearchInput(disabled) {
+  if (notebookSearch) {
+    notebookSearch.value = '';
+    notebookSearch.disabled = Boolean(disabled);
+  }
+  if (notebookSearchClear) {
+    notebookSearchClear.classList.add('hidden');
+  }
+  if (notebookSearchCount) {
+    notebookSearchCount.textContent = '';
+    notebookSearchCount.classList.add('hidden');
   }
 }
 
@@ -161,8 +200,14 @@ function detectYouTubePageType(url) {
 // Indexes saved before the authuser fix came from a filtered list, so they can
 // point at a different account now — the email is the source of truth.
 async function resolveSelectedAccount(accountList) {
-  const storage = await chrome.storage.sync.get(['selectedAccount', 'selectedAccountEmail']);
-  const savedIndex = storage.selectedAccount || 0;
+  const storage = await chrome.storage.sync.get([
+    'selectedAccount',
+    'selected_account',
+    'selectedAccountEmail'
+  ]);
+  const savedIndex = window.NotebookLMRPC
+    ? NotebookLMRPC.resolveSelectedAccountIndex(storage)
+    : (storage.selectedAccount ?? storage.selected_account ?? 0);
   const savedEmail = storage.selectedAccountEmail;
 
   if (accountList.length === 0) return savedIndex;
@@ -170,7 +215,7 @@ async function resolveSelectedAccount(accountList) {
   if (savedEmail) {
     const byEmail = accountList.find(acc => acc.email === savedEmail);
     if (byEmail) {
-      if (byEmail.index !== savedIndex) {
+      if (byEmail.index !== savedIndex || storage.selectedAccount === undefined) {
         await chrome.storage.sync.set({ selectedAccount: byEmail.index });
       }
       return byEmail.index;
@@ -179,7 +224,10 @@ async function resolveSelectedAccount(accountList) {
     // Legacy value with no email recorded: trust it only if that index exists
     const byIndex = accountList.find(acc => acc.index === savedIndex);
     if (byIndex) {
-      await chrome.storage.sync.set({ selectedAccountEmail: byIndex.email });
+      await chrome.storage.sync.set({
+        selectedAccount: byIndex.index,
+        selectedAccountEmail: byIndex.email
+      });
       return byIndex.index;
     }
   }
@@ -198,6 +246,7 @@ async function loadAccounts() {
 
     // Get saved account
     const selectedAccount = await resolveSelectedAccount(accounts);
+    selectedAccountIndex = selectedAccount;
 
     // Populate account selector
     accountSelect.textContent = '';
@@ -233,6 +282,8 @@ async function loadNotebooks() {
     const response = await sendMessage({ cmd: 'list-notebooks' });
 
     if (response.error) {
+      notebooks = [];
+      resetSearchInput(true);
       showStatus('error', response.error);
       const loginText = t('popup_loginRequired', 'Login to NotebookLM first');
       notebookSelect.textContent = '';
@@ -240,8 +291,7 @@ async function loadNotebooks() {
       loginOption.value = '';
       loginOption.textContent = loginText;
       notebookSelect.appendChild(loginOption);
-      addBtn.disabled = true;
-      addPdfBtn.disabled = true;
+      syncActionButtons();
       return;
     }
 
@@ -256,14 +306,19 @@ async function loadNotebooks() {
     notebookSelect.textContent = '';
 
     if (notebooks.length === 0) {
+      resetSearchInput(true);
       const noNotebooksText = t('popup_noNotebooks', 'No notebooks found');
       const emptyOption = document.createElement('option');
       emptyOption.value = '';
       emptyOption.textContent = noNotebooksText;
       notebookSelect.appendChild(emptyOption);
-      addBtn.disabled = true;
-      addPdfBtn.disabled = true;
+      syncActionButtons();
+    } else if (notebookPicker) {
+      if (notebookSearch) notebookSearch.disabled = false;
+      notebookPicker.refresh(lastNotebook);
+      syncActionButtons();
     } else {
+      if (notebookSearch) notebookSearch.disabled = false;
       const sourcesText = t('common_sources', 'sources');
       notebooks.forEach(nb => {
         const option = document.createElement('option');
@@ -274,14 +329,29 @@ async function loadNotebooks() {
         }
         notebookSelect.appendChild(option);
       });
-      addBtn.disabled = false;
-      addPdfBtn.disabled = false;
+      syncActionButtons();
     }
 
-    // Hide PDF button for restricted pages
+    // Hide PDF button for restricted pages (including www/bare/mobile YouTube & youtu.be)
     if (currentTab && currentTab.url) {
       const url = currentTab.url;
-      if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.includes('www.youtube.com') || url.includes('youtu.be')) {
+      let isYouTubeHost = false;
+      try {
+        const host = new URL(url).hostname.toLowerCase();
+        isYouTubeHost =
+          host === 'www.youtube.com' ||
+          host === 'youtube.com' ||
+          host === 'm.youtube.com' ||
+          host === 'youtu.be';
+      } catch (e) {
+        // ignore invalid URL
+      }
+      if (
+        url.startsWith('chrome://') ||
+        url.startsWith('chrome-extension://') ||
+        url.startsWith('about:') ||
+        isYouTubeHost
+      ) {
         addPdfBtn.classList.add('hidden');
       }
     }
@@ -292,20 +362,29 @@ async function loadNotebooks() {
     }
   } catch (error) {
     console.error('Error loading notebooks:', error);
+    notebooks = [];
+    resetSearchInput(true);
     const errorText = t('popup_error', 'Failed to load notebooks');
+    notebookSelect.textContent = '';
+    const errOption = document.createElement('option');
+    errOption.value = '';
+    errOption.disabled = true;
+    errOption.textContent = errorText;
+    notebookSelect.appendChild(errOption);
+    notebookSelect.value = '';
     showStatus('error', errorText);
-    addBtn.disabled = true;
-    addPdfBtn.disabled = true;
+    syncActionButtons();
   }
 }
 
 // Handle add to notebook
 async function handleAddToNotebook() {
   const notebookId = notebookSelect.value;
-  if (!notebookId || !currentTab) return;
+  if (!notebookId || !currentTab || isOperationBusy || isParseActive) return;
 
   try {
-    addBtn.disabled = true;
+    isOperationBusy = true;
+    syncActionButtons();
 
     // For YouTube playlists/channels, we need to get video URLs from content script
     if (youtubePageType === 'playlist' || youtubePageType === 'playlist_video' || youtubePageType === 'channel') {
@@ -319,7 +398,6 @@ async function handleAddToNotebook() {
       if (!videoUrls || videoUrls.length === 0) {
         const noVideosText = t('popup_noVideosFound', 'No videos found. Try scrolling down to load more videos, then try again.');
         showStatus('error', noVideosText);
-        addBtn.disabled = false;
         return;
       }
 
@@ -377,18 +455,19 @@ async function handleAddToNotebook() {
     const errorText = t('popup_error', 'Failed to add to notebook');
     showStatus('error', errorText);
   } finally {
-    addBtn.disabled = false;
+    isOperationBusy = false;
+    syncActionButtons();
   }
 }
 
 // Handle add as PDF
 async function handleAddAsPdf() {
   const notebookId = notebookSelect.value;
-  if (!notebookId || !currentTab) return;
+  if (!notebookId || !currentTab || isOperationBusy || isParseActive) return;
 
   try {
-    addPdfBtn.disabled = true;
-    addBtn.disabled = true;
+    isOperationBusy = true;
+    syncActionButtons();
     showStatus('loading', t('popup_capturingPdf', 'Capturing page as PDF...'));
 
     const response = await sendMessage({
@@ -414,8 +493,8 @@ async function handleAddAsPdf() {
   } catch (error) {
     showStatus('error', t('popup_pdfError', 'Cannot capture this page as PDF'));
   } finally {
-    addPdfBtn.disabled = false;
-    addBtn.disabled = false;
+    isOperationBusy = false;
+    syncActionButtons();
   }
 }
 
@@ -520,9 +599,22 @@ function extractYouTubeUrls(pageType) {
   return [...new Set(urls)].slice(0, 50);
 }
 
+function buildNotebookUrl(notebookId, authuser = null) {
+  const base = `https://notebook.google.com/notebook/${notebookId}`;
+  const resolvedAuthuser = typeof authuser === 'number' ? authuser : selectedAccountIndex;
+  return resolvedAuthuser > 0 ? `${base}?authuser=${resolvedAuthuser}` : base;
+}
+
 // Show success message with action buttons
-function showSuccessWithActions(notebook, videoCount = null, commentCount = null, videoTitle = null, totalComments = 0) {
-  const notebookUrl = `https://notebook.google.com/notebook/${notebook.id}`;
+function showSuccessWithActions(
+  notebook,
+  videoCount = null,
+  commentCount = null,
+  videoTitle = null,
+  totalComments = 0,
+  authuser = null
+) {
+  const notebookUrl = buildNotebookUrl(notebook.id, authuser);
   const addedToText = t('popup_addedTo', 'Added to');
   const openNotebookText = t('popup_openNotebook', 'Open Notebook');
 
@@ -630,7 +722,9 @@ async function handleCreateNotebook() {
     modalCreate.textContent = creatingText;
 
     // Determine emoji based on URL
-    const isYouTube = currentTab?.url?.includes('www.youtube.com');
+    const isYouTube =
+      Boolean(window.NotebookLMRPC && currentTab?.url && NotebookLMRPC.detectYouTubePage(currentTab.url)) ||
+      Boolean(currentTab?.url?.includes('youtube.com'));
     const emoji = isYouTube ? '📺' : '📔';
 
     // Create notebook
@@ -664,6 +758,7 @@ async function handleCreateNotebook() {
     hideNewNotebookModal();
 
     // Reload notebooks
+    if (notebookPicker) notebookPicker.clear();
     await loadNotebooks();
 
     // Select new notebook
@@ -692,7 +787,8 @@ async function handleCreateNotebook() {
 
 // Handle account change
 async function handleAccountChange() {
-  const account = parseInt(accountSelect.value);
+  const account = parseInt(accountSelect.value, 10) || 0;
+  selectedAccountIndex = account;
   // Store the email alongside the index so a shifted index can be repaired later
   const selected = accounts.find(acc => acc.index === account);
   await chrome.storage.sync.set({
@@ -709,24 +805,15 @@ async function handleNotebookChange() {
   const notebookId = notebookSelect.value;
   if (notebookId) {
     await chrome.storage.sync.set({ lastNotebook: notebookId });
-    addBtn.disabled = false;
-    addPdfBtn.disabled = false;
-  } else {
-    addBtn.disabled = true;
-    addPdfBtn.disabled = true;
   }
-  // Update parse button state if visible
-  if (!parseCommentsBtn.classList.contains('hidden') || (youtubePageType === 'video' || youtubePageType === 'playlist_video')) {
-    updateParseButtonState();
-  }
+  syncActionButtons();
 }
 
 // Open selected notebook in new tab
 function handleOpenNotebook() {
   const notebookId = notebookSelect.value;
   if (notebookId) {
-    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
-    chrome.tabs.create({ url: notebookUrl });
+    chrome.tabs.create({ url: buildNotebookUrl(notebookId) });
   }
 }
 
@@ -836,19 +923,29 @@ function openSettings() {
 
 // Update parse comments button state
 async function updateParseButtonState() {
-  parseCommentsBtn.classList.remove('hidden');
-  parseCommentsBtn.disabled = !notebookSelect.value;
+  if (!isParseActive) {
+    parseCommentsBtn.classList.remove('hidden');
+  }
+  parseCommentsBtn.disabled = isOperationBusy || isParseActive || !notebookSelect.value;
   parseCommentsBtn.title = '';
 }
 
-// Extract video ID from URL
+// Extract video ID from URL (prioritize /shorts/<id> before [?&]v=)
 function extractVideoIdFromUrl(url) {
   if (!url) return null;
+  if (
+    typeof NotebookLMRPC !== 'undefined' &&
+    NotebookLMRPC &&
+    typeof NotebookLMRPC.detectYouTubePage === 'function'
+  ) {
+    const detected = NotebookLMRPC.detectYouTubePage(url);
+    if (detected && detected.videoId) return detected.videoId;
+  }
   const patterns = [
+    /\/shorts\/([a-zA-Z0-9_-]{11})/,
     /[?&]v=([a-zA-Z0-9_-]{11})/,
     /youtu\.be\/([a-zA-Z0-9_-]{11})/,
-    /\/embed\/([a-zA-Z0-9_-]{11})/,
-    /\/shorts\/([a-zA-Z0-9_-]{11})/
+    /\/embed\/([a-zA-Z0-9_-]{11})/
   ];
   for (const p of patterns) {
     const m = url.match(p);
@@ -860,7 +957,7 @@ function extractVideoIdFromUrl(url) {
 // Handle parse comments button click
 async function handleParseComments() {
   const notebookId = notebookSelect.value;
-  if (!notebookId || !currentTab) return;
+  if (!notebookId || !currentTab || isOperationBusy || isParseActive) return;
 
   const videoId = extractVideoIdFromUrl(currentTab.url);
   if (!videoId) {
@@ -868,10 +965,38 @@ async function handleParseComments() {
     return;
   }
 
+  // Request optional host permission for non-www YouTube hosts (e.g. m.youtube.com, youtube.com) inside user click gesture
+  try {
+    const urlObj = new URL(currentTab.url);
+    if (urlObj.origin !== 'https://www.youtube.com') {
+      const originPattern = `${urlObj.origin}/*`;
+      const hasPermission = await chrome.permissions.contains({ origins: [originPattern] });
+      if (!hasPermission) {
+        const granted = await chrome.permissions.request({ origins: [originPattern] });
+        if (!granted) {
+          showStatus(
+            'error',
+            t(
+              'popup_permissionDenied',
+              `Permission for ${urlObj.hostname} is required to parse comments.`
+            )
+          );
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    showStatus('error', e?.message || 'Permission request failed');
+    return;
+  }
+
   // Start parse
+  isParseActive = true;
+  activeParseNotebookId = notebookId;
   parseCommentsBtn.classList.add('hidden');
   parseProgress.classList.remove('hidden');
   parseProgressText.textContent = t('comments_loadingComments', 'Loading comments...');
+  syncActionButtons();
 
   const response = await sendMessage({
     cmd: 'parse-comments',
@@ -881,8 +1006,11 @@ async function handleParseComments() {
   });
 
   if (response.error) {
+    isParseActive = false;
+    activeParseNotebookId = null;
     parseProgress.classList.add('hidden');
     parseCommentsBtn.classList.remove('hidden');
+    syncActionButtons();
     showStatus('error', response.error);
     return;
   }
@@ -925,28 +1053,40 @@ function updateParseUI(status) {
     parseProgressText.textContent = t('comments_sending', 'Sending to NotebookLM...');
   } else if (phase === 'done') {
     stopProgressPolling();
+    isParseActive = false;
     parseProgress.classList.add('hidden');
     parseCommentsBtn.classList.remove('hidden');
+    syncActionButtons();
     const count = status.result?.commentCount || 0;
     const totalComments = status.result?.totalComments || 0;
     const videoTitle = status.result?.videoTitle || '';
-    const notebookId = notebookSelect.value;
-    const notebook = notebooks.find(n => n.id === notebookId);
+    const targetNotebookId = status.notebookId || activeParseNotebookId || notebookSelect.value;
+    activeParseNotebookId = null;
+    const parseAuthuser = status.authuser ?? selectedAccountIndex;
+    const notebook =
+      notebooks.find(n => n.id === targetNotebookId) ||
+      (targetNotebookId ? { id: targetNotebookId, emoji: '📔', name: targetNotebookId } : null);
     if (notebook) {
-      showSuccessWithActions(notebook, null, count, videoTitle, totalComments);
+      showSuccessWithActions(notebook, null, count, videoTitle, totalComments, parseAuthuser);
     } else {
       showStatus('success', `✓ ${count} comments parsed`);
     }
     recordImportSuccess().then(maybeShowReviewPrompt);
   } else if (phase === 'error') {
     stopProgressPolling();
+    isParseActive = false;
+    activeParseNotebookId = null;
     parseProgress.classList.add('hidden');
     parseCommentsBtn.classList.remove('hidden');
+    syncActionButtons();
     showStatus('error', mapParseError(status.error?.code, status.error?.message));
   } else if (phase === 'cancelled') {
     stopProgressPolling();
+    isParseActive = false;
+    activeParseNotebookId = null;
     parseProgress.classList.add('hidden');
     parseCommentsBtn.classList.remove('hidden');
+    syncActionButtons();
     showStatus('error', t('comments_cancelled', 'Parsing cancelled'));
   }
 }
@@ -967,8 +1107,11 @@ function mapParseError(code, message) {
 async function handleCancelParse() {
   await sendMessage({ cmd: 'cancel-parse' });
   stopProgressPolling();
+  isParseActive = false;
+  activeParseNotebookId = null;
   parseProgress.classList.add('hidden');
   parseCommentsBtn.classList.remove('hidden');
+  syncActionButtons();
   showStatus('error', t('comments_cancelled', 'Parsing cancelled'));
 }
 
@@ -977,8 +1120,11 @@ async function checkActiveParse() {
   try {
     const status = await sendMessage({ cmd: 'get-parse-status' });
     if (status.active || (status.progress?.phase && !['idle', 'done', 'error', 'cancelled'].includes(status.progress.phase))) {
+      isParseActive = true;
+      if (status.notebookId) activeParseNotebookId = status.notebookId;
       parseCommentsBtn.classList.add('hidden');
       parseProgress.classList.remove('hidden');
+      syncActionButtons();
       startProgressPolling();
       updateParseUI(status);
     } else if (status.error?.code === 'INTERRUPTED') {

@@ -3,23 +3,40 @@
 document.addEventListener('DOMContentLoaded', init);
 
 // DOM elements
-let notebookSelect, newNotebookBtn;
-let linksPanel, tabsPanel, settingsPanel;
+let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount, newNotebookBtn;
+let pendingSnipeCard, pendingSnipeTitle, pendingSnipePreview, importSnipeBtn, dismissSnipeBtn;
+let linksPanel, tabsPanel, settingsPanel, mcpPanel;
+let mcpStatusBanner, mcpStatusLabel, mcpSessionsLabel, mcpReconnectBtn;
+let mcpEnabledCheckbox, mcpAllowDeleteCheckbox, mcpAllowTabPdfCheckbox;
+let mcpTokenInput, mcpToggleTokenBtn, mcpCopyTokenBtn, mcpRotateTokenBtn;
+let mcpPortInput, mcpSavePortBtn;
+let mcpCopyPromptBtn, mcpCopyPromptSafeBtn, mcpCopyConfigBtn;
+let mcpDownloadMcpbLink, mcpCursorDeeplink, mcpVscodeDeeplink;
+let mcpCliCommand, mcpCopyCliBtn, mcpConfigPreview;
 let linksInput, linkCount, importLinksBtn;
 let rssUrlInput, rssFetchBtn;
 let tabsContainer, tabsCount, importTabsBtn, selectAllTabs;
 let progressContainer, progressFill, progressText;
 let statusDiv;
-let settingsAccountSelect, settingsLanguageSelect, autoOpenNotebook, enableBulkDelete;
+let settingsAccountSelect, settingsLanguageSelect, autoOpenNotebook, enableBulkDelete, enableSyncDrive;
 let commentsModeSelect, commentsLimitSelect, commentsLimitGroup, commentsIncludeReplies;
 let themeToggle;
 
 // State
 let notebooks = [];
 let accounts = [];
+let selectedAccountIndex = 0;
 let allTabs = [];
 let selectedTabs = new Set();
 let currentTab = 'links';
+let notebookPicker = null;
+let pendingSnipe = null;
+let pendingSnipeStorageKey = null;
+let isOperationBusy = false;
+let mcpState = null;
+let mcpPlatformOs = 'mac';
+let mcpTokenVisible = false;
+let mcpPollTimer = null;
 
 async function init() {
   // Initialize theme first (before any rendering)
@@ -32,10 +49,41 @@ async function init() {
 
   // Get DOM elements
   notebookSelect = document.getElementById('notebook-select');
+  notebookSearch = document.getElementById('notebook-search');
+  notebookSearchClear = document.getElementById('notebook-search-clear');
+  notebookSearchCount = document.getElementById('notebook-search-count');
   newNotebookBtn = document.getElementById('new-notebook-btn');
+  pendingSnipeCard = document.getElementById('pending-snipe-card');
+  pendingSnipeTitle = document.getElementById('pending-snipe-title');
+  pendingSnipePreview = document.getElementById('pending-snipe-preview');
+  importSnipeBtn = document.getElementById('import-snipe-btn');
+  dismissSnipeBtn = document.getElementById('dismiss-snipe-btn');
   linksPanel = document.getElementById('links-panel');
   tabsPanel = document.getElementById('tabs-panel');
   settingsPanel = document.getElementById('settings-panel');
+  mcpPanel = document.getElementById('mcp-panel');
+  mcpStatusBanner = document.getElementById('mcp-status');
+  mcpStatusLabel = document.getElementById('mcp-status-label');
+  mcpSessionsLabel = document.getElementById('mcp-sessions-label');
+  mcpReconnectBtn = document.getElementById('mcp-reconnect-btn');
+  mcpEnabledCheckbox = document.getElementById('mcp-enabled');
+  mcpAllowDeleteCheckbox = document.getElementById('mcp-allow-delete');
+  mcpAllowTabPdfCheckbox = document.getElementById('mcp-allow-tab-pdf');
+  mcpTokenInput = document.getElementById('mcp-token-input');
+  mcpToggleTokenBtn = document.getElementById('mcp-toggle-token-btn');
+  mcpCopyTokenBtn = document.getElementById('mcp-copy-token-btn');
+  mcpRotateTokenBtn = document.getElementById('mcp-rotate-token-btn');
+  mcpPortInput = document.getElementById('mcp-port-input');
+  mcpSavePortBtn = document.getElementById('mcp-save-port-btn');
+  mcpCopyPromptBtn = document.getElementById('mcp-copy-prompt-btn');
+  mcpCopyPromptSafeBtn = document.getElementById('mcp-copy-prompt-safe-btn');
+  mcpCopyConfigBtn = document.getElementById('mcp-copy-config-btn');
+  mcpDownloadMcpbLink = document.getElementById('mcp-download-mcpb');
+  mcpCursorDeeplink = document.getElementById('mcp-cursor-deeplink');
+  mcpVscodeDeeplink = document.getElementById('mcp-vscode-deeplink');
+  mcpCliCommand = document.getElementById('mcp-cli-command');
+  mcpCopyCliBtn = document.getElementById('mcp-copy-cli-btn');
+  mcpConfigPreview = document.getElementById('mcp-config-preview');
   linksInput = document.getElementById('links-input');
   linkCount = document.getElementById('link-count');
   importLinksBtn = document.getElementById('import-links-btn');
@@ -53,6 +101,7 @@ async function init() {
   settingsLanguageSelect = document.getElementById('settings-language-select');
   autoOpenNotebook = document.getElementById('auto-open-notebook');
   enableBulkDelete = document.getElementById('enable-bulk-delete');
+  enableSyncDrive = document.getElementById('enable-sync-drive');
   commentsModeSelect = document.getElementById('comments-mode');
   commentsLimitSelect = document.getElementById('comments-limit');
   commentsLimitGroup = document.getElementById('comments-limit-group');
@@ -85,6 +134,40 @@ async function init() {
   if (enableBulkDelete) {
     enableBulkDelete.addEventListener('change', handleBulkDeleteChange);
   }
+  if (enableSyncDrive) {
+    enableSyncDrive.addEventListener('change', handleSyncDriveChange);
+  }
+  if (importSnipeBtn) {
+    importSnipeBtn.addEventListener('click', handleImportPendingSnipe);
+  }
+  if (dismissSnipeBtn) {
+    dismissSnipeBtn.addEventListener('click', handleDismissPendingSnipe);
+  }
+  const openBtn = document.getElementById('open-notebooklm-btn');
+  if (openBtn) {
+    openBtn.addEventListener('click', () => {
+      chrome.tabs.create({ url: 'https://notebook.google.com' });
+    });
+  }
+
+  // Attach searchable notebook picker
+  if (window.NotebookPicker && notebookSearch) {
+    notebookPicker = NotebookPicker.attachSearchablePicker({
+      searchInput: notebookSearch,
+      clearBtn: notebookSearchClear,
+      selectEl: notebookSelect,
+      countHintEl: notebookSearchCount,
+      getNotebooks: () => notebooks,
+      formatOption: (nb) => {
+        const sourcesText = I18n ? I18n.get('common_sources') : 'sources';
+        return `${nb.emoji} ${nb.name} (${nb.sources} ${sourcesText})`;
+      },
+      emptyText: () => (I18n ? I18n.get('popup_noMatchingNotebooks') : 'No matching notebooks'),
+      onSelect: () => {
+        updateImportButtons();
+      }
+    });
+  }
   if (commentsModeSelect) {
     commentsModeSelect.addEventListener('change', handleCommentsModeChange);
   }
@@ -104,15 +187,38 @@ async function init() {
     });
   }
 
-  // Check URL hash for initial tab
-  if (location.hash === '#tabs') {
-    switchTab('tabs');
-  } else if (location.hash === '#settings') {
-    switchTab('settings');
-  }
+  // MCP panel event listeners
+  initMcpListeners();
 
-  // Check for pending URL from context menu
-  const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks']);
+  // Check URL hash for initial tab and keep synced on hashchange
+  const applyHashTab = () => {
+    if (location.hash === '#tabs') {
+      switchTab('tabs');
+    } else if (location.hash === '#settings') {
+      switchTab('settings');
+    } else if (location.hash === '#mcp') {
+      switchTab('mcp');
+    } else if (location.hash === '#' || location.hash === '') {
+      switchTab('links');
+    }
+  };
+  applyHashTab();
+  window.addEventListener('hashchange', applyHashTab);
+
+  // Resolve per-snipe storage key from ?snipeId=
+  let snipeId = null;
+  if (typeof location !== 'undefined' && location.search) {
+    try {
+      snipeId = new URL(location.search, 'https://localhost').searchParams.get('snipeId');
+    } catch (e) {
+      snipeId = null;
+    }
+  }
+  const snipeKey = snipeId ? `pendingSnipe_${snipeId}` : 'pendingSnipe';
+
+  // Check for pending URL / links from context menu or popup
+  const localKeys = ['pendingUrl', 'pendingTitle', 'pendingLinks'];
+  const storage = await chrome.storage.local.get(localKeys);
   if (storage.pendingUrl) {
     linksInput.value = storage.pendingUrl;
     updateLinkCount();
@@ -125,6 +231,34 @@ async function init() {
     linksInput.value = linksInput.value ? `${linksInput.value}\n${grabbed}` : grabbed;
     updateLinkCount();
     chrome.storage.local.remove(['pendingLinks']);
+  }
+
+  // Check for pending Highlight & Snipe text snippet (stored ephemerally in chrome.storage.session)
+  let loadedSnipe = null;
+  if (chrome.storage.session && typeof chrome.storage.session.get === 'function') {
+    try {
+      const sessionStorage = await chrome.storage.session.get([snipeKey]);
+      loadedSnipe = sessionStorage?.[snipeKey] || null;
+    } catch (e) {
+      loadedSnipe = null;
+    }
+  }
+  if (loadedSnipe && loadedSnipe.text) {
+    pendingSnipe = loadedSnipe;
+    pendingSnipeStorageKey = snipeKey;
+    if (pendingSnipeCard) {
+      pendingSnipeTitle.textContent = pendingSnipe.title || '';
+      pendingSnipePreview.textContent = pendingSnipe.text;
+      pendingSnipeCard.classList.remove('hidden');
+    }
+  }
+
+  // Load saved account index for fallback notebook URLs
+  try {
+    const acctSync = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    selectedAccountIndex = acctSync.selectedAccount ?? acctSync.selected_account ?? 0;
+  } catch (e) {
+    selectedAccountIndex = 0;
   }
 
   // Load data
@@ -147,12 +281,17 @@ function switchTab(tabName) {
   if (settingsPanel) {
     settingsPanel.classList.toggle('hidden', tabName !== 'settings');
   }
+  if (mcpPanel) {
+    mcpPanel.classList.toggle('hidden', tabName !== 'mcp');
+  }
 
   // Update URL hash
   if (tabName === 'tabs') {
     history.replaceState(null, '', '#tabs');
   } else if (tabName === 'settings') {
     history.replaceState(null, '', '#settings');
+  } else if (tabName === 'mcp') {
+    history.replaceState(null, '', '#mcp');
   } else {
     history.replaceState(null, '', '#');
   }
@@ -161,6 +300,33 @@ function switchTab(tabName) {
   if (tabName === 'settings') {
     loadSettings();
   }
+
+  // Load & poll MCP bridge status while viewing MCP tab
+  if (tabName === 'mcp') {
+    loadMcpSettings();
+    startMcpStatusPolling();
+  } else {
+    stopMcpStatusPolling();
+  }
+}
+
+function resetNotebookSearch(disabled) {
+  if (notebookSearch) {
+    notebookSearch.value = '';
+    notebookSearch.disabled = Boolean(disabled);
+  }
+  if (notebookSearchClear) {
+    notebookSearchClear.classList.add('hidden');
+  }
+  if (notebookSearchCount) {
+    notebookSearchCount.textContent = '';
+    notebookSearchCount.classList.add('hidden');
+  }
+}
+
+function buildAppNotebookUrl(notebookId) {
+  const base = `https://notebook.google.com/notebook/${notebookId}`;
+  return selectedAccountIndex > 0 ? `${base}?authuser=${selectedAccountIndex}` : base;
 }
 
 // Load notebooks
@@ -169,12 +335,15 @@ async function loadNotebooks() {
     const response = await sendMessage({ cmd: 'list-notebooks' });
 
     if (response.error) {
+      notebooks = [];
+      resetNotebookSearch(true);
       const loginText = I18n ? I18n.get('popup_loginRequired') : 'Login to NotebookLM first';
       notebookSelect.textContent = '';
       const loginOption = document.createElement('option');
       loginOption.value = '';
       loginOption.textContent = loginText;
       notebookSelect.appendChild(loginOption);
+      updateImportButtons();
       showStatus('error', response.error);
       return;
     }
@@ -188,12 +357,17 @@ async function loadNotebooks() {
     // Populate select
     notebookSelect.textContent = '';
     if (notebooks.length === 0) {
+      resetNotebookSearch(true);
       const noNotebooksText = I18n ? I18n.get('popup_noNotebooks') : 'No notebooks found';
       const emptyOption = document.createElement('option');
       emptyOption.value = '';
       emptyOption.textContent = noNotebooksText;
       notebookSelect.appendChild(emptyOption);
+    } else if (notebookPicker) {
+      if (notebookSearch) notebookSearch.disabled = false;
+      notebookPicker.refresh(lastNotebook);
     } else {
+      if (notebookSearch) notebookSearch.disabled = false;
       const sourcesText = I18n ? I18n.get('common_sources') : 'sources';
       notebooks.forEach(nb => {
         const option = document.createElement('option');
@@ -207,7 +381,17 @@ async function loadNotebooks() {
     updateImportButtons();
 
   } catch (error) {
+    notebooks = [];
+    resetNotebookSearch(true);
     const errorText = I18n ? I18n.get('popup_error') : 'Failed to load notebooks';
+    notebookSelect.textContent = '';
+    const errOption = document.createElement('option');
+    errOption.value = '';
+    errOption.disabled = true;
+    errOption.textContent = errorText;
+    notebookSelect.appendChild(errOption);
+    notebookSelect.value = '';
+    updateImportButtons();
     showStatus('error', errorText);
   }
 }
@@ -470,11 +654,71 @@ function updateImportButtons() {
   const importLinksText = I18n ? I18n.get('bulk_importLinks') : 'Import Links';
   const importTabsText = I18n ? I18n.get('bulk_importTabs') : 'Import Selected Tabs';
 
-  importLinksBtn.disabled = !hasNotebook || links.length === 0;
+  importLinksBtn.disabled = isOperationBusy || !hasNotebook || links.length === 0;
   importLinksBtn.textContent = `📦 ${importLinksText} (${links.length})`;
 
-  importTabsBtn.disabled = !hasNotebook || selectedTabs.size === 0;
+  importTabsBtn.disabled = isOperationBusy || !hasNotebook || selectedTabs.size === 0;
   importTabsBtn.textContent = `📦 ${importTabsText} (${selectedTabs.size})`;
+
+  if (importSnipeBtn) {
+    importSnipeBtn.disabled = isOperationBusy || !hasNotebook || !pendingSnipe;
+  }
+}
+
+// Import pending Highlight & Snipe snippet into selected notebook (atomic claim via background)
+async function handleImportPendingSnipe() {
+  const notebookId = notebookSelect.value;
+  if (!notebookId || !pendingSnipe || isOperationBusy) return;
+
+  const keyToImport = pendingSnipeStorageKey || 'pendingSnipe';
+  try {
+    isOperationBusy = true;
+    updateImportButtons();
+    const response = await sendMessage({
+      cmd: 'import-pending-snipe',
+      snipeKey: keyToImport,
+      notebookId
+    });
+
+    if (response.error) {
+      if (response.alreadyImported) {
+        pendingSnipe = null;
+        pendingSnipeStorageKey = null;
+        if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+      }
+      showStatus('error', response.error);
+      return;
+    }
+
+    await chrome.storage.sync.set({ lastNotebook: notebookId });
+    pendingSnipe = null;
+    pendingSnipeStorageKey = null;
+    if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+
+    const notebookUrl = response.notebookUrl || buildAppNotebookUrl(notebookId);
+    const successText = I18n ? I18n.get('popup_success') : 'Added successfully!';
+    const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
+    showStatus('success', `✓ ${successText}`, { url: notebookUrl, text: `${openText} →` });
+    await recordImportSuccess();
+    await loadNotebooks();
+  } catch (error) {
+    showStatus('error', error.message);
+  } finally {
+    isOperationBusy = false;
+    updateImportButtons();
+  }
+}
+
+// Dismiss pending Highlight & Snipe snippet
+async function handleDismissPendingSnipe() {
+  const keyToRemove = pendingSnipeStorageKey || 'pendingSnipe';
+  pendingSnipe = null;
+  pendingSnipeStorageKey = null;
+  if (chrome.storage.session && typeof chrome.storage.session.remove === 'function') {
+    await chrome.storage.session.remove(keyToRemove).catch(() => {});
+  }
+  if (pendingSnipeCard) pendingSnipeCard.classList.add('hidden');
+  updateImportButtons();
 }
 
 // Handle new notebook creation
@@ -498,6 +742,7 @@ async function handleNewNotebook() {
       showStatus('error', response.error);
     } else {
       showStatus('success', `✓ ${name}`);
+      if (notebookPicker) notebookPicker.clear();
       await loadNotebooks();
       notebookSelect.value = response.notebook.id;
       updateImportButtons();
@@ -537,10 +782,11 @@ async function handleImportTabs() {
 
 // Import URLs to notebook
 async function importUrls(notebookId, urls) {
+  if (isOperationBusy) return;
   try {
     // Disable buttons
-    importLinksBtn.disabled = true;
-    importTabsBtn.disabled = true;
+    isOperationBusy = true;
+    updateImportButtons();
 
     // Show progress
     showProgress(0, urls.length);
@@ -550,6 +796,7 @@ async function importUrls(notebookId, urls) {
     const batchSize = 10;
     let imported = 0;
     let failed = 0;
+    let resolvedNotebookUrl = null;
 
     for (let i = 0; i < urls.length; i += batchSize) {
       const batch = urls.slice(i, i + batchSize);
@@ -565,6 +812,9 @@ async function importUrls(notebookId, urls) {
           failed += batch.length;
         } else {
           imported += batch.length;
+          if (response.notebookUrl) {
+            resolvedNotebookUrl = response.notebookUrl;
+          }
         }
       } catch (error) {
         failed += batch.length;
@@ -579,16 +829,15 @@ async function importUrls(notebookId, urls) {
     // Show result
     hideProgress();
 
-    const notebook = notebooks.find(n => n.id === notebookId);
-    const notebookUrl = `https://notebook.google.com/notebook/${notebookId}`;
+    const notebookUrl = resolvedNotebookUrl || buildAppNotebookUrl(notebookId);
     const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
 
     if (failed === 0) {
       const successText = I18n ? I18n.get('popup_success') : 'Successfully imported!';
-      showStatus('success', `
-        ✓ ${successText} (${imported})
-        <br><a href="${notebookUrl}" target="_blank">${openText} →</a>
-      `);
+      showStatus('success', `✓ ${successText} (${imported})`, {
+        url: notebookUrl,
+        text: `${openText} →`
+      });
       await recordImportSuccess();
 
       // Clear inputs
@@ -600,10 +849,10 @@ async function importUrls(notebookId, urls) {
         renderTabs();
       }
     } else if (imported > 0) {
-      showStatus('info', `
-        ${imported} OK, ${failed} failed.
-        <br><a href="${notebookUrl}" target="_blank">${openText} →</a>
-      `);
+      showStatus('info', `${imported} OK, ${failed} failed.`, {
+        url: notebookUrl,
+        text: `${openText} →`
+      });
     } else {
       const errorText = I18n ? I18n.get('popup_error') : 'Failed to import items. Please try again.';
       showStatus('error', errorText);
@@ -617,6 +866,7 @@ async function importUrls(notebookId, urls) {
     const errorText = I18n ? I18n.get('popup_error') : 'Import failed';
     showStatus('error', errorText + ': ' + error.message);
   } finally {
+    isOperationBusy = false;
     updateImportButtons();
   }
 }
@@ -641,9 +891,9 @@ function hideProgress() {
   progressFill.style.width = '0%';
 }
 
-// Show status message
+// Show status message (never parses HTML; optional explicit http(s) link via DOM APIs only)
 let statusTimeout = null;
-function showStatus(type, message) {
+function showStatus(type, message, link = null) {
   // Clear any existing timeout
   if (statusTimeout) {
     clearTimeout(statusTimeout);
@@ -652,26 +902,24 @@ function showStatus(type, message) {
 
   statusDiv.className = `status visible ${type}`;
   statusDiv.textContent = '';
-  // For messages with HTML links, parse safely
-  if (message.includes('<a ')) {
-    const temp = document.createElement('template');
-    temp.innerHTML = message;
-    // Only allow text nodes and <a>/<br> elements
-    for (const node of temp.content.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) {
-        statusDiv.appendChild(document.createTextNode(node.textContent));
-      } else if (node.nodeName === 'A') {
-        const a = document.createElement('a');
-        a.href = node.getAttribute('href');
-        a.target = '_blank';
-        a.textContent = node.textContent;
-        statusDiv.appendChild(a);
-      } else if (node.nodeName === 'BR') {
-        statusDiv.appendChild(document.createElement('br'));
-      }
-    }
+
+  const text = String(message ?? '');
+  if (
+    type !== 'error' &&
+    link &&
+    typeof link.url === 'string' &&
+    /^https?:\/\//i.test(link.url.trim())
+  ) {
+    statusDiv.appendChild(document.createTextNode(text));
+    statusDiv.appendChild(document.createElement('br'));
+    const a = document.createElement('a');
+    a.href = link.url.trim();
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = String(link.text || link.url);
+    statusDiv.appendChild(a);
   } else {
-    statusDiv.textContent = message;
+    statusDiv.textContent = text;
   }
 
   // Auto-hide after 5 seconds for success/info messages
@@ -703,14 +951,6 @@ function sendMessage(message) {
 // Load settings
 async function loadSettings() {
   try {
-    // Add click handler for Open NotebookLM button
-    const openBtn = document.getElementById('open-notebooklm-btn');
-    if (openBtn) {
-      openBtn.addEventListener('click', () => {
-        chrome.tabs.create({ url: 'https://notebook.google.com' });
-      });
-    }
-
     // Show extension version in the About section
     const versionEl = document.getElementById('about-version');
     if (versionEl) {
@@ -718,7 +958,7 @@ async function loadSettings() {
     }
 
     // Load saved settings
-    const storage = await chrome.storage.sync.get(['autoOpenNotebook', 'enableBulkDelete', 'language', 'theme']);
+    const storage = await chrome.storage.sync.get(['autoOpenNotebook', 'enableBulkDelete', 'enableSyncDrive', 'language', 'theme']);
 
     // Initialize theme toggle state
     if (themeToggle) {
@@ -736,6 +976,7 @@ async function loadSettings() {
     const response = await sendMessage({ cmd: 'list-accounts' });
     accounts = response.accounts || [];
     const selectedAccount = await resolveSelectedAccount(accounts);
+    selectedAccountIndex = selectedAccount;
 
     // Populate account selector
     if (settingsAccountSelect) {
@@ -768,6 +1009,11 @@ async function loadSettings() {
     // Set bulk delete checkbox (default to true)
     if (enableBulkDelete) {
       enableBulkDelete.checked = storage.enableBulkDelete !== false;
+    }
+
+    // Set Drive sync checkbox (default to true)
+    if (enableSyncDrive) {
+      enableSyncDrive.checked = storage.enableSyncDrive !== false;
     }
 
     // Load comments settings
@@ -803,6 +1049,9 @@ async function handleLanguageChange() {
     updateLinkCount();
     updateTabsCount();
     updateImportButtons();
+    if (mcpState) {
+      renderMcpState();
+    }
     await loadNotebooks();
 
     const successText = I18n.get('settings_accountChanged').replace('Account changed', 'Language changed');
@@ -814,8 +1063,12 @@ async function handleLanguageChange() {
 // Indexes saved before the authuser fix came from a filtered list, so they can
 // point at a different account now — the email is the source of truth.
 async function resolveSelectedAccount(accountList) {
-  const storage = await chrome.storage.sync.get(['selectedAccount', 'selectedAccountEmail']);
-  const savedIndex = storage.selectedAccount || 0;
+  const storage = await chrome.storage.sync.get([
+    'selectedAccount',
+    'selected_account',
+    'selectedAccountEmail'
+  ]);
+  const savedIndex = storage.selectedAccount ?? storage.selected_account ?? 0;
   const savedEmail = storage.selectedAccountEmail;
 
   if (accountList.length === 0) return savedIndex;
@@ -823,7 +1076,7 @@ async function resolveSelectedAccount(accountList) {
   if (savedEmail) {
     const byEmail = accountList.find(acc => acc.email === savedEmail);
     if (byEmail) {
-      if (byEmail.index !== savedIndex) {
+      if (byEmail.index !== savedIndex || storage.selectedAccount === undefined) {
         await chrome.storage.sync.set({ selectedAccount: byEmail.index });
       }
       return byEmail.index;
@@ -832,7 +1085,10 @@ async function resolveSelectedAccount(accountList) {
     // Legacy value with no email recorded: trust it only if that index exists
     const byIndex = accountList.find(acc => acc.index === savedIndex);
     if (byIndex) {
-      await chrome.storage.sync.set({ selectedAccountEmail: byIndex.email });
+      await chrome.storage.sync.set({
+        selectedAccount: byIndex.index,
+        selectedAccountEmail: byIndex.email
+      });
       return byIndex.index;
     }
   }
@@ -845,7 +1101,8 @@ async function resolveSelectedAccount(accountList) {
 
 // Handle settings account change
 async function handleSettingsAccountChange() {
-  const account = parseInt(settingsAccountSelect.value);
+  const account = parseInt(settingsAccountSelect.value, 10) || 0;
+  selectedAccountIndex = account;
   // Store the email alongside the index so a shifted index can be repaired later
   const selected = accounts.find(acc => acc.index === account);
   await chrome.storage.sync.set({
@@ -868,6 +1125,11 @@ async function handleAutoOpenChange() {
 // Handle bulk delete checkbox change
 async function handleBulkDeleteChange() {
   await chrome.storage.sync.set({ enableBulkDelete: enableBulkDelete.checked });
+}
+
+// Handle Drive sync checkbox change
+async function handleSyncDriveChange() {
+  await chrome.storage.sync.set({ enableSyncDrive: enableSyncDrive.checked });
 }
 
 // Handle comments mode change
@@ -943,3 +1205,433 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     applyTheme(changes.theme.newValue || 'light');
   }
 });
+
+// ===== Local MCP Bridge Management =====
+
+let mcpRequestSeq = 0;
+let mcpMutationInFlight = 0;
+let mcpMutationEpoch = 0;
+
+function initMcpListeners() {
+  if (chrome.runtime && typeof chrome.runtime.getPlatformInfo === 'function') {
+    chrome.runtime.getPlatformInfo(info => {
+      if (info && info.os) {
+        mcpPlatformOs = info.os === 'win' ? 'win' : info.os === 'mac' ? 'mac' : 'linux';
+        if (mcpState) renderMcpArtifacts();
+      }
+    });
+  }
+
+  if (mcpEnabledCheckbox) {
+    mcpEnabledCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpEnabledCheckbox.checked;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({
+          cmd: 'mcp-set-enabled',
+          enabled: mcpEnabledCheckbox.checked
+        });
+        if (!res || res.error) {
+          mcpEnabledCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update MCP bridge state');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+      } catch (e) {
+        mcpEnabledCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpAllowDeleteCheckbox) {
+    mcpAllowDeleteCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpAllowDeleteCheckbox.checked;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({
+          cmd: 'mcp-set-allow-delete',
+          allowDelete: mcpAllowDeleteCheckbox.checked
+        });
+        if (!res || res.error) {
+          mcpAllowDeleteCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update source deletion permission');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+      } catch (e) {
+        mcpAllowDeleteCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpAllowTabPdfCheckbox) {
+    mcpAllowTabPdfCheckbox.addEventListener('change', async () => {
+      const prevChecked = !mcpAllowTabPdfCheckbox.checked;
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({
+          cmd: 'mcp-set-allow-tab-pdf',
+          allowTabPdf: mcpAllowTabPdfCheckbox.checked
+        });
+        if (!res || res.error) {
+          mcpAllowTabPdfCheckbox.checked = prevChecked;
+          if (mcpState) renderMcpState();
+          showStatus('error', res?.error || 'Failed to update active tab PDF capture permission');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+      } catch (e) {
+        mcpAllowTabPdfCheckbox.checked = prevChecked;
+        if (mcpState) renderMcpState();
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpReconnectBtn) {
+    mcpReconnectBtn.addEventListener('click', async () => {
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({ cmd: 'mcp-reconnect-now' });
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Reconnect failed');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+      } catch (e) {
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpToggleTokenBtn) {
+    mcpToggleTokenBtn.addEventListener('click', () => {
+      mcpTokenVisible = !mcpTokenVisible;
+      renderMcpTokenVisibility();
+    });
+  }
+
+  if (mcpCopyTokenBtn) {
+    mcpCopyTokenBtn.addEventListener('click', async () => {
+      if (!mcpState || !mcpState.token) return;
+      await copyTextToClipboard(
+        mcpState.token,
+        I18n ? I18n.get('mcp_tokenCopied') : 'Bridge token copied!'
+      );
+    });
+  }
+
+  if (mcpRotateTokenBtn) {
+    mcpRotateTokenBtn.addEventListener('click', async () => {
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({ cmd: 'mcp-rotate-token' });
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Token rotation failed');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+        showStatus(
+          'success',
+          `✓ ${I18n ? I18n.get('mcp_tokenRotated') : 'Token rotated. Previous agent sessions were disconnected.'}`
+        );
+      } catch (e) {
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpSavePortBtn) {
+    mcpSavePortBtn.addEventListener('click', async () => {
+      const rawPort = String(mcpPortInput ? mcpPortInput.value : '').trim();
+      if (!/^\d+$/.test(rawPort)) {
+        showStatus('error', 'Port must be an integer between 1024 and 65535');
+        return;
+      }
+      const portVal = Number(rawPort);
+      if (!Number.isInteger(portVal) || portVal < 1024 || portVal > 65535) {
+        showStatus('error', 'Port must be an integer between 1024 and 65535');
+        return;
+      }
+      mcpMutationInFlight++;
+      const myMutationEpoch = ++mcpMutationEpoch;
+      mcpRequestSeq++;
+      try {
+        const res = await sendMessage({ cmd: 'mcp-set-port', port: portVal });
+        if (!res || res.error) {
+          showStatus('error', res?.error || 'Failed to update port');
+          return;
+        }
+        if (myMutationEpoch === mcpMutationEpoch) {
+          mcpState = res;
+          renderMcpState();
+        }
+        showStatus('success', `✓ ${I18n ? I18n.get('mcp_portSaved') : 'Port updated!'}`);
+      } catch (e) {
+        showStatus('error', e.message);
+      } finally {
+        mcpMutationInFlight--;
+      }
+    });
+  }
+
+  if (mcpCopyPromptBtn) {
+    mcpCopyPromptBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.agentPrompt,
+        I18n ? I18n.get('mcp_promptCopied') : 'Agent setup prompt copied!'
+      );
+    });
+  }
+
+  if (mcpCopyPromptSafeBtn) {
+    mcpCopyPromptSafeBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.agentPromptWithoutToken,
+        I18n ? I18n.get('mcp_promptCopied') : 'Agent setup prompt copied!'
+      );
+    });
+  }
+
+  if (mcpCopyConfigBtn) {
+    mcpCopyConfigBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.configJson,
+        I18n ? I18n.get('mcp_configCopied') : 'JSON config copied!'
+      );
+    });
+  }
+
+  if (mcpCopyCliBtn) {
+    mcpCopyCliBtn.addEventListener('click', async () => {
+      const cmd = mcpCliCommand ? mcpCliCommand.textContent : 'npx -y add-to-notebooklm-mcp';
+      await copyTextToClipboard(
+        cmd,
+        I18n ? I18n.get('mcp_cliCopied') : 'Command copied!'
+      );
+    });
+  }
+
+  if (mcpCursorDeeplink) {
+    mcpCursorDeeplink.addEventListener('click', (e) => {
+      e.preventDefault();
+      const artifacts = buildCurrentMcpArtifacts({ redactToken: false });
+      if (!artifacts || !artifacts.cursorDeeplink) return;
+      window.location.href = artifacts.cursorDeeplink;
+    });
+  }
+
+  if (mcpVscodeDeeplink) {
+    mcpVscodeDeeplink.addEventListener('click', (e) => {
+      e.preventDefault();
+      const artifacts = buildCurrentMcpArtifacts({ redactToken: false });
+      if (!artifacts || !artifacts.vscodeDeeplink) return;
+      window.location.href = artifacts.vscodeDeeplink;
+    });
+  }
+}
+
+async function copyTextToClipboard(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showStatus('success', `✓ ${successMsg}`);
+  } catch (e) {
+    showStatus('error', e.message);
+  }
+}
+
+async function loadMcpSettings() {
+  if (mcpMutationInFlight > 0) return;
+  const epochAtStart = mcpMutationEpoch;
+  const reqSeq = ++mcpRequestSeq;
+  try {
+    const res = await sendMessage({ cmd: 'mcp-get-status' });
+    if (mcpMutationEpoch !== epochAtStart || mcpMutationInFlight > 0 || reqSeq !== mcpRequestSeq) {
+      return;
+    }
+    if (res && !res.error) {
+      mcpState = res;
+      renderMcpState();
+    }
+  } catch (e) {
+    console.error('Failed to load MCP bridge status:', e);
+  }
+}
+
+function startMcpStatusPolling() {
+  stopMcpStatusPolling();
+  mcpPollTimer = setInterval(() => {
+    if (currentTab === 'mcp') {
+      loadMcpSettings();
+    }
+  }, 3000);
+}
+
+function stopMcpStatusPolling() {
+  if (mcpPollTimer) {
+    clearInterval(mcpPollTimer);
+    mcpPollTimer = null;
+  }
+}
+
+function buildCurrentMcpArtifacts({ redactToken = false } = {}) {
+  if (!mcpState || !window.McpProtocol) return null;
+  const lang = I18n ? I18n.getLanguage() : 'en';
+  return McpProtocol.buildMcpSetupArtifacts({
+    token: redactToken ? '<PASTE_TOKEN_FROM_EXTENSION>' : mcpState.token,
+    extensionId: mcpState.extensionId || chrome.runtime.id,
+    port: mcpState.port || McpProtocol.DEFAULT_PORT,
+    os: mcpPlatformOs,
+    lang
+  });
+}
+
+function renderMcpTokenVisibility() {
+  if (!mcpTokenInput || !mcpToggleTokenBtn) return;
+  mcpTokenInput.type = mcpTokenVisible ? 'text' : 'password';
+  const labelKey = mcpTokenVisible ? 'mcp_hideToken' : 'mcp_showToken';
+  const fallback = mcpTokenVisible ? 'Hide' : 'Show';
+  mcpToggleTokenBtn.textContent = I18n ? I18n.get(labelKey) : fallback;
+}
+
+function renderMcpArtifacts() {
+  const previewArtifacts = buildCurrentMcpArtifacts({ redactToken: true });
+  if (!previewArtifacts) return;
+
+  if (mcpDownloadMcpbLink) {
+    mcpDownloadMcpbLink.href = previewArtifacts.mcpbDownloadUrl;
+  }
+  if (mcpCursorDeeplink) {
+    mcpCursorDeeplink.href = '#';
+  }
+  if (mcpVscodeDeeplink) {
+    mcpVscodeDeeplink.href = '#';
+  }
+  if (mcpCliCommand) {
+    mcpCliCommand.textContent =
+      mcpPlatformOs === 'win' ? 'cmd /c npx -y add-to-notebooklm-mcp' : 'npx -y add-to-notebooklm-mcp';
+  }
+  if (mcpConfigPreview) {
+    mcpConfigPreview.textContent = previewArtifacts.configJson;
+  }
+}
+
+function renderMcpState() {
+  if (!mcpState) return;
+
+  if (mcpEnabledCheckbox) {
+    mcpEnabledCheckbox.checked = Boolean(mcpState.enabled);
+  }
+  if (mcpAllowDeleteCheckbox) {
+    mcpAllowDeleteCheckbox.checked = Boolean(mcpState.allowDelete);
+  }
+  if (mcpAllowTabPdfCheckbox) {
+    mcpAllowTabPdfCheckbox.checked = Boolean(mcpState.allowTabPdf);
+  }
+  if (mcpTokenInput) {
+    mcpTokenInput.value = mcpState.token || '';
+  }
+  if (mcpPortInput && document.activeElement !== mcpPortInput) {
+    mcpPortInput.value = String(mcpState.port || 18423);
+  }
+
+  const st = mcpState.status || { state: 'disabled', connected: false, activeSessions: 0 };
+  if (mcpStatusBanner) {
+    mcpStatusBanner.classList.remove('is-connected', 'is-waiting', 'is-connecting');
+    if (mcpState.enabled) {
+      if (st.connected || st.state === 'connected') {
+        mcpStatusBanner.classList.add('is-connected');
+      } else if (st.state === 'connecting') {
+        mcpStatusBanner.classList.add('is-connecting');
+      } else {
+        mcpStatusBanner.classList.add('is-waiting');
+      }
+    }
+  }
+
+  if (mcpStatusLabel) {
+    let key = 'mcp_statusDisabled';
+    let fallback = 'Bridge disabled';
+    if (mcpState.enabled) {
+      if (st.connected || st.state === 'connected') {
+        key = 'mcp_statusConnected';
+        fallback = 'Connected to local MCP bridge';
+      } else if (st.state === 'connecting') {
+        key = 'mcp_statusConnecting';
+        fallback = 'Connecting to local MCP server...';
+      } else if (st.state === 'superseded') {
+        key = 'mcp_statusSuperseded';
+        fallback = 'Connected in another Chrome profile — click Reconnect to take over';
+      } else {
+        key = 'mcp_statusWaiting';
+        fallback = 'Waiting for desktop AI agent on 127.0.0.1...';
+      }
+    }
+    mcpStatusLabel.textContent = I18n ? I18n.get(key) : fallback;
+  }
+
+  if (mcpSessionsLabel) {
+    if (mcpState.enabled) {
+      const count = st.activeSessions || 0;
+      mcpSessionsLabel.textContent = I18n
+        ? I18n.get('mcp_sessionsCount', { count })
+        : `Active agent sessions: ${count}`;
+    } else {
+      mcpSessionsLabel.textContent = '';
+    }
+  }
+
+  if (mcpReconnectBtn) {
+    mcpReconnectBtn.disabled = !mcpState.enabled;
+  }
+
+  renderMcpTokenVisibility();
+  renderMcpArtifacts();
+}
