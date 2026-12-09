@@ -68,7 +68,7 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 
 | Tool | Description |
 |------|-------------|
-| `ping` | Check bridge connection, protocol version, Google Notebook session status, and delete permission |
+| `ping` | Check bridge connection, protocol version, Google Notebook session status, and opt-in delete / active-tab PDF permissions |
 | `list_notebooks` | List notebooks in the selected Google account |
 | `create_notebook` | Create a new notebook |
 | `get_sources` | List sources in a notebook |

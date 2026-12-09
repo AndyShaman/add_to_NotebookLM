@@ -12,6 +12,8 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/add-to-notebooklm/pdkgjccfmjghjelcogecndopngnjhope"><img src="https://img.shields.io/chrome-web-store/v/pdkgjccfmjghjelcogecndopngnjhope?style=for-the-badge&logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store"></a>
   &nbsp;
+  <a href="https://www.npmjs.com/package/add-to-notebooklm-mcp"><img src="https://img.shields.io/npm/v/add-to-notebooklm-mcp?style=for-the-badge&logo=npm&logoColor=white&label=MCP%20Server&color=CB3837" alt="npm add-to-notebooklm-mcp"></a>
+  &nbsp;
   <a href="https://t.me/AI_Handler"><img src="https://img.shields.io/badge/Telegram-Author's_Channel-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"></a>
   &nbsp;
   <a href="https://www.youtube.com/channel/UCLkP6wuW_P2hnagdaZMBtCw"><img src="https://img.shields.io/badge/YouTube-Author's_Channel-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="YouTube"></a>
