@@ -1,7 +1,14 @@
 // Background Service Worker for Add to NotebookLM
 // Handles API calls and message passing between content scripts and popup
 
-importScripts('lib/youtube-comments-api.js', 'lib/comments-to-md.js', 'lib/notebooklm-rpc.js', 'lib/notebooklm-export.js');
+importScripts(
+  'lib/youtube-comments-api.js',
+  'lib/comments-to-md.js',
+  'lib/notebooklm-rpc.js',
+  'lib/notebooklm-export.js',
+  'lib/mcp-protocol.js',
+  'lib/mcp-bridge-client.js'
+);
 
 // ============================================
 // Utilities
@@ -693,8 +700,8 @@ async function generatePdf(tabId) {
 async function addAsPdf(notebookId, tabId, title, tokens = null) {
   const filename = (title || 'page').replace(/[^a-zA-Z0-9а-яА-ЯёЁ _\-\.]/g, '').substring(0, 100) + '.pdf';
   const pdfBase64 = await generatePdf(tabId);
-  await NotebookLMAPI.addPdfSource(notebookId, pdfBase64, filename, tokens);
-  return { success: true };
+  const { sourceId } = await NotebookLMAPI.addPdfSource(notebookId, pdfBase64, filename, tokens);
+  return { success: true, sourceId, filename };
 }
 
 // ============================================
@@ -774,6 +781,18 @@ chrome.runtime.onInstalled.addListener((details) => {
       contexts: ['selection']
     });
   });
+
+  ensureMcpBridge().catch(err => console.error('MCP bridge init onInstalled error:', err));
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  ensureMcpBridge().catch(err => console.error('MCP bridge init onStartup error:', err));
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm && alarm.name === MCP_RECONNECT_ALARM) {
+    ensureMcpBridge().catch(err => console.error('MCP bridge alarm reconnect error:', err));
+  }
 });
 
 // Flash a temporary badge on the extension action icon
@@ -819,7 +838,13 @@ async function handleMessage(request, sender) {
     'get-all-tabs',
     'get-parse-status',
     'cancel-parse',
-    'open-export-preview'
+    'open-export-preview',
+    'mcp-get-status',
+    'mcp-set-enabled',
+    'mcp-set-allow-delete',
+    'mcp-rotate-token',
+    'mcp-set-port',
+    'mcp-reconnect-now'
   ];
 
   // Ensure we have per-call immutable tokens snapshot for API calls
@@ -969,6 +994,24 @@ async function handleMessage(request, sender) {
       }
       doParseComments(params.notebookId, params.videoId, params.tabId);
       return { started: true };
+
+    case 'mcp-get-status':
+      return await getMcpUiStatus();
+
+    case 'mcp-set-enabled':
+      return await setMcpEnabled(params.enabled);
+
+    case 'mcp-set-allow-delete':
+      return await setMcpAllowDelete(params.allowDelete);
+
+    case 'mcp-rotate-token':
+      return await rotateMcpToken();
+
+    case 'mcp-set-port':
+      return await setMcpPort(params.port);
+
+    case 'mcp-reconnect-now':
+      return await reconnectMcpNow();
 
     default:
       console.log('Unknown command:', cmd);
@@ -1506,5 +1549,397 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     });
   }
 });
+
+// ============================================
+// Optional Local MCP Bridge (disabled by default)
+// ============================================
+
+const MCP_RECONNECT_ALARM = 'mcp-reconnect';
+const MCP_DISALLOWED_PDF_HOSTS = new Set([
+  'notebook.google.com',
+  'notebooklm.google.com',
+  'accounts.google.com'
+]);
+
+let mcpBridgeClient = null;
+const mcpPdfCaptureInFlight = new Set();
+
+function makeMcpError(code, message) {
+  const err = new Error(message || code);
+  err.code = code;
+  return err;
+}
+
+const mcpIdempotencyStore = {
+  async get(key) {
+    try {
+      const data = await chrome.storage.session.get(key);
+      return data ? data[key] || null : null;
+    } catch (e) {
+      return null;
+    }
+  },
+  async set(key, value) {
+    try {
+      await chrome.storage.session.set({ [key]: value });
+    } catch (e) {
+      // Ignore storage.session quota/availability errors
+    }
+  }
+};
+
+async function readMcpConfig({ ensureToken = false } = {}) {
+  const stored = await chrome.storage.local.get([
+    'mcpEnabled',
+    'mcpAllowDelete',
+    'mcpToken',
+    'mcpPort'
+  ]);
+  let token = typeof stored.mcpToken === 'string' && stored.mcpToken.length > 0 ? stored.mcpToken : '';
+  if (!token && ensureToken) {
+    token = McpProtocol.generateBridgeToken();
+    await chrome.storage.local.set({ mcpToken: token });
+  }
+  const parsedPort = Number(stored.mcpPort);
+  const port =
+    Number.isInteger(parsedPort) && parsedPort >= 1024 && parsedPort <= 65535
+      ? parsedPort
+      : McpProtocol.DEFAULT_PORT;
+
+  return {
+    enabled: stored.mcpEnabled === true,
+    allowDelete: stored.mcpAllowDelete === true,
+    token,
+    port
+  };
+}
+
+async function getMcpAuthContext() {
+  const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+  const authuser = NotebookLMRPC.resolveSelectedAccountIndex(storage);
+  const tokens = await NotebookLMAPI.getTokens(authuser);
+  return { authuser, tokens };
+}
+
+const mcpHandlers = {
+  async ping() {
+    const syncStorage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
+    const authuser = NotebookLMRPC.resolveSelectedAccountIndex(syncStorage);
+    const localStorage = await chrome.storage.local.get(['mcpAllowDelete']);
+    let hasSession = false;
+    try {
+      await NotebookLMAPI.getTokens(authuser);
+      hasSession = true;
+    } catch (e) {
+      hasSession = false;
+    }
+    return {
+      connected: true,
+      protocolVersion: McpProtocol.PROTOCOL_VERSION,
+      allowDelete: localStorage.mcpAllowDelete === true,
+      accountIndex: authuser,
+      hasSession
+    };
+  },
+
+  async list_notebooks() {
+    const { tokens } = await getMcpAuthContext();
+    const notebooks = await NotebookLMAPI.listNotebooks(tokens);
+    return { notebooks };
+  },
+
+  async create_notebook(params) {
+    if (!params || typeof params.title !== 'string' || !params.title.trim()) {
+      throw makeMcpError('INVALID_PARAMS', 'title must be a non-empty string');
+    }
+    const { tokens } = await getMcpAuthContext();
+    return await NotebookLMAPI.createNotebook(params.title.trim(), params.emoji || '📔', tokens);
+  },
+
+  async get_sources(params) {
+    if (!params || typeof params.notebookId !== 'string' || !params.notebookId.trim()) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId is required');
+    }
+    const { tokens } = await getMcpAuthContext();
+    const notebook = await NotebookLMAPI.getNotebook(params.notebookId, tokens);
+    return {
+      notebookId: params.notebookId,
+      title: notebook.title || '',
+      sources: notebook.sources || []
+    };
+  },
+
+  async get_source(params) {
+    if (!params || !params.notebookId || !params.sourceId) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId and sourceId are required');
+    }
+    const { tokens } = await getMcpAuthContext();
+    const content = await NotebookLMAPI.getSourceContent(params.notebookId, params.sourceId, tokens);
+    const maxChars =
+      Number.isInteger(params.maxChars) && params.maxChars > 0
+        ? params.maxChars
+        : McpProtocol.DEFAULT_GET_SOURCE_MAX_CHARS;
+    const fullText = typeof content?.text === 'string' ? content.text : '';
+    const totalChars = fullText.length;
+    const truncated = totalChars > maxChars;
+    return {
+      id: content?.id || params.sourceId,
+      title: content?.title || '',
+      text: truncated ? fullText.slice(0, maxChars) : fullText,
+      totalChars,
+      truncated
+    };
+  },
+
+  async add_url_source(params) {
+    if (!params || !params.notebookId || !Array.isArray(params.urls) || params.urls.length === 0) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId and non-empty urls array are required');
+    }
+    if (params.urls.length > McpProtocol.MAX_URL_BATCH) {
+      throw makeMcpError('INVALID_PARAMS', `Maximum ${McpProtocol.MAX_URL_BATCH} URLs per call`);
+    }
+    for (const rawUrl of params.urls) {
+      let parsed;
+      try {
+        parsed = new URL(rawUrl);
+      } catch (e) {
+        throw makeMcpError('INVALID_PARAMS', `Invalid URL: ${rawUrl}`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw makeMcpError('INVALID_PARAMS', `Unsupported URL scheme: ${parsed.protocol}`);
+      }
+    }
+    const { tokens } = await getMcpAuthContext();
+    await NotebookLMAPI.addSources(params.notebookId, params.urls, tokens);
+    await NotebookLMAPI.waitForSources(params.notebookId, 30, tokens);
+    return {
+      success: true,
+      notebookId: params.notebookId,
+      addedCount: params.urls.length,
+      notebookUrl: NotebookLMAPI.getNotebookUrl(params.notebookId, tokens.authuser)
+    };
+  },
+
+  async add_text_source(params) {
+    if (!params || !params.notebookId || !params.title || typeof params.text !== 'string' || !params.text.length) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId, title, and text are required');
+    }
+    const byteLen = new TextEncoder().encode(params.text).byteLength;
+    if (byteLen > McpProtocol.MAX_TEXT_SOURCE_BYTES) {
+      throw makeMcpError('PAYLOAD_TOO_LARGE', 'Text source exceeds 2 MB limit');
+    }
+    const { tokens } = await getMcpAuthContext();
+    await NotebookLMAPI.addTextSource(params.notebookId, params.text, params.title, tokens);
+    return {
+      success: true,
+      notebookId: params.notebookId,
+      title: params.title
+    };
+  },
+
+  async add_tab_pdf(params) {
+    if (!params || !params.notebookId) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId is required');
+    }
+    if (Object.prototype.hasOwnProperty.call(params, 'tabId')) {
+      throw makeMcpError(
+        'INVALID_PARAMS',
+        'tabId is not allowed; add_tab_pdf captures only the active Chrome tab'
+      );
+    }
+
+    const win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+    if (!win || win.id === undefined) {
+      throw makeMcpError('NO_ACTIVE_TAB', 'No normal Chrome window is open');
+    }
+
+    const tabs = await chrome.tabs.query({ active: true, windowId: win.id });
+    const tab = tabs && tabs[0];
+    if (!tab || tab.id === undefined || !tab.url) {
+      throw makeMcpError('NO_ACTIVE_TAB', 'No active tab found in the last-focused Chrome window');
+    }
+
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(tab.url);
+    } catch (e) {
+      throw makeMcpError('TAB_NOT_ALLOWED', 'Active tab URL is not a valid http(s) URL');
+    }
+
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      throw makeMcpError('TAB_NOT_ALLOWED', 'Only http:// and https:// tabs can be captured as PDF');
+    }
+
+    if (MCP_DISALLOWED_PDF_HOSTS.has(parsedUrl.hostname.toLowerCase())) {
+      throw makeMcpError('TAB_NOT_ALLOWED', `Capturing ${parsedUrl.hostname} as PDF is not allowed`);
+    }
+
+    if (mcpPdfCaptureInFlight.has(tab.id)) {
+      throw makeMcpError('CAPTURE_IN_PROGRESS', 'PDF capture is already running for the active tab');
+    }
+
+    mcpPdfCaptureInFlight.add(tab.id);
+    try {
+      const { tokens } = await getMcpAuthContext();
+      const result = await addAsPdf(params.notebookId, tab.id, tab.title, tokens);
+      return {
+        sourceId: result.sourceId,
+        url: tab.url,
+        title: tab.title || '',
+        filename: result.filename
+      };
+    } finally {
+      mcpPdfCaptureInFlight.delete(tab.id);
+    }
+  },
+
+  async ask_notebook(params) {
+    if (!params || !params.notebookId || !params.question) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId and question are required');
+    }
+    const { tokens } = await getMcpAuthContext();
+    const res = await NotebookLMAPI.askNotebook(params.notebookId, params.question, {
+      sourceIds: Array.isArray(params.sourceIds) ? params.sourceIds : null,
+      conversationId: params.conversationId || null,
+      tokens
+    });
+    return {
+      answer: res.text || '',
+      conversationId: res.conversationId || null,
+      turnId: res.turnId || null,
+      citations: res.citations || [],
+      suggestions: res.suggestions || []
+    };
+  },
+
+  async delete_sources(params) {
+    const local = await chrome.storage.local.get(['mcpAllowDelete']);
+    if (local.mcpAllowDelete !== true) {
+      throw makeMcpError('DELETE_DISABLED', 'Source deletion is disabled in extension settings');
+    }
+    if (!params || !params.notebookId || !Array.isArray(params.sourceIds)) {
+      throw makeMcpError('INVALID_PARAMS', 'notebookId and sourceIds are required');
+    }
+    const { tokens } = await getMcpAuthContext();
+    const res = await NotebookLMAPI.deleteSources(params.notebookId, params.sourceIds, tokens);
+    return {
+      deletedCount: res.deletedCount,
+      failedCount: res.failedCount
+    };
+  }
+};
+
+async function ensureMcpBridge() {
+  const cfg = await readMcpConfig({ ensureToken: false });
+
+  if (!cfg.enabled) {
+    try {
+      await chrome.alarms.clear(MCP_RECONNECT_ALARM);
+    } catch (e) {
+      // Ignore alarms errors
+    }
+    if (mcpBridgeClient) {
+      await mcpBridgeClient.disconnect();
+    }
+    return;
+  }
+
+  const readyCfg = cfg.token ? cfg : await readMcpConfig({ ensureToken: true });
+
+  try {
+    chrome.alarms.create(MCP_RECONNECT_ALARM, { periodInMinutes: 0.5 });
+  } catch (e) {
+    // Ignore alarms errors
+  }
+
+  if (!mcpBridgeClient) {
+    mcpBridgeClient = new McpBridgeClient({
+      port: readyCfg.port,
+      token: readyCfg.token,
+      allowDelete: readyCfg.allowDelete,
+      isDeleteAllowed: async () => {
+        const stored = await chrome.storage.local.get(['mcpAllowDelete']);
+        return stored.mcpAllowDelete === true;
+      },
+      handlers: mcpHandlers,
+      idempotencyStore: mcpIdempotencyStore,
+      reconnectDelayMs: 2000,
+      pingIntervalMs: 20000
+    });
+  } else {
+    mcpBridgeClient.token = readyCfg.token;
+    mcpBridgeClient.allowDelete = readyCfg.allowDelete;
+    await mcpBridgeClient.setPort(readyCfg.port);
+  }
+
+  await mcpBridgeClient.connect();
+}
+
+async function getMcpUiStatus() {
+  const cfg = await readMcpConfig({ ensureToken: true });
+  const rawStatus = mcpBridgeClient
+    ? mcpBridgeClient.getStatus()
+    : {
+        state: 'disconnected',
+        connected: false,
+        activeSessions: 0,
+        allowDelete: cfg.allowDelete,
+        lastError: null
+      };
+
+  return {
+    enabled: cfg.enabled,
+    allowDelete: cfg.allowDelete,
+    token: cfg.token,
+    port: cfg.port,
+    extensionId: chrome.runtime.id,
+    status: cfg.enabled
+      ? rawStatus
+      : { ...rawStatus, state: 'disabled', connected: false, activeSessions: 0 }
+  };
+}
+
+async function setMcpEnabled(enabled) {
+  await chrome.storage.local.set({ mcpEnabled: Boolean(enabled) });
+  await ensureMcpBridge();
+  return await getMcpUiStatus();
+}
+
+async function setMcpAllowDelete(allowDelete) {
+  const next = Boolean(allowDelete);
+  await chrome.storage.local.set({ mcpAllowDelete: next });
+  if (mcpBridgeClient) {
+    mcpBridgeClient.setAllowDelete(next);
+  }
+  return await getMcpUiStatus();
+}
+
+async function rotateMcpToken() {
+  const newToken = McpProtocol.generateBridgeToken();
+  await chrome.storage.local.set({ mcpToken: newToken });
+  if (mcpBridgeClient) {
+    await mcpBridgeClient.rotateToken(newToken);
+  }
+  return await getMcpUiStatus();
+}
+
+async function setMcpPort(port) {
+  const numericPort = Number(port);
+  if (!Number.isInteger(numericPort) || numericPort < 1024 || numericPort > 65535) {
+    return { error: 'Port must be an integer between 1024 and 65535' };
+  }
+  await chrome.storage.local.set({ mcpPort: numericPort });
+  if (mcpBridgeClient) {
+    await mcpBridgeClient.setPort(numericPort);
+  }
+  return await getMcpUiStatus();
+}
+
+async function reconnectMcpNow() {
+  await ensureMcpBridge();
+  return await getMcpUiStatus();
+}
+
+ensureMcpBridge().catch(err => console.error('MCP bridge boot error:', err));
 
 console.log('Add to NotebookLM: Background service worker started');

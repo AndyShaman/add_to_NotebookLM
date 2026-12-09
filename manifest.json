@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "Add to NotebookLM",
-  "version": "1.3.2",
+  "version": "1.4.0",
+  "minimum_chrome_version": "120",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://ai-handler.com/add-to-notebooklm/",
   "default_locale": "en",
@@ -12,7 +13,8 @@
     "storage",
     "scripting",
     "contextMenus",
-    "debugger"
+    "debugger",
+    "alarms"
   ],
 
   "host_permissions": [

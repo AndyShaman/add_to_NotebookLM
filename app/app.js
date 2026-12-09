@@ -5,7 +5,14 @@ document.addEventListener('DOMContentLoaded', init);
 // DOM elements
 let notebookSelect, notebookSearch, notebookSearchClear, notebookSearchCount, newNotebookBtn;
 let pendingSnipeCard, pendingSnipeTitle, pendingSnipePreview, importSnipeBtn, dismissSnipeBtn;
-let linksPanel, tabsPanel, settingsPanel;
+let linksPanel, tabsPanel, settingsPanel, mcpPanel;
+let mcpStatusBanner, mcpStatusLabel, mcpSessionsLabel, mcpReconnectBtn;
+let mcpEnabledCheckbox, mcpAllowDeleteCheckbox;
+let mcpTokenInput, mcpToggleTokenBtn, mcpCopyTokenBtn, mcpRotateTokenBtn;
+let mcpPortInput, mcpSavePortBtn;
+let mcpCopyPromptBtn, mcpCopyPromptSafeBtn, mcpCopyConfigBtn;
+let mcpDownloadMcpbLink, mcpCursorDeeplink, mcpVscodeDeeplink;
+let mcpCliCommand, mcpCopyCliBtn, mcpConfigPreview;
 let linksInput, linkCount, importLinksBtn;
 let rssUrlInput, rssFetchBtn;
 let tabsContainer, tabsCount, importTabsBtn, selectAllTabs;
@@ -23,6 +30,10 @@ let selectedTabs = new Set();
 let currentTab = 'links';
 let notebookPicker = null;
 let pendingSnipe = null;
+let mcpState = null;
+let mcpPlatformOs = 'mac';
+let mcpTokenVisible = false;
+let mcpPollTimer = null;
 
 async function init() {
   // Initialize theme first (before any rendering)
@@ -47,6 +58,28 @@ async function init() {
   linksPanel = document.getElementById('links-panel');
   tabsPanel = document.getElementById('tabs-panel');
   settingsPanel = document.getElementById('settings-panel');
+  mcpPanel = document.getElementById('mcp-panel');
+  mcpStatusBanner = document.getElementById('mcp-status');
+  mcpStatusLabel = document.getElementById('mcp-status-label');
+  mcpSessionsLabel = document.getElementById('mcp-sessions-label');
+  mcpReconnectBtn = document.getElementById('mcp-reconnect-btn');
+  mcpEnabledCheckbox = document.getElementById('mcp-enabled');
+  mcpAllowDeleteCheckbox = document.getElementById('mcp-allow-delete');
+  mcpTokenInput = document.getElementById('mcp-token-input');
+  mcpToggleTokenBtn = document.getElementById('mcp-toggle-token-btn');
+  mcpCopyTokenBtn = document.getElementById('mcp-copy-token-btn');
+  mcpRotateTokenBtn = document.getElementById('mcp-rotate-token-btn');
+  mcpPortInput = document.getElementById('mcp-port-input');
+  mcpSavePortBtn = document.getElementById('mcp-save-port-btn');
+  mcpCopyPromptBtn = document.getElementById('mcp-copy-prompt-btn');
+  mcpCopyPromptSafeBtn = document.getElementById('mcp-copy-prompt-safe-btn');
+  mcpCopyConfigBtn = document.getElementById('mcp-copy-config-btn');
+  mcpDownloadMcpbLink = document.getElementById('mcp-download-mcpb');
+  mcpCursorDeeplink = document.getElementById('mcp-cursor-deeplink');
+  mcpVscodeDeeplink = document.getElementById('mcp-vscode-deeplink');
+  mcpCliCommand = document.getElementById('mcp-cli-command');
+  mcpCopyCliBtn = document.getElementById('mcp-copy-cli-btn');
+  mcpConfigPreview = document.getElementById('mcp-config-preview');
   linksInput = document.getElementById('links-input');
   linkCount = document.getElementById('link-count');
   importLinksBtn = document.getElementById('import-links-btn');
@@ -150,12 +183,23 @@ async function init() {
     });
   }
 
-  // Check URL hash for initial tab
-  if (location.hash === '#tabs') {
-    switchTab('tabs');
-  } else if (location.hash === '#settings') {
-    switchTab('settings');
-  }
+  // MCP panel event listeners
+  initMcpListeners();
+
+  // Check URL hash for initial tab and keep synced on hashchange
+  const applyHashTab = () => {
+    if (location.hash === '#tabs') {
+      switchTab('tabs');
+    } else if (location.hash === '#settings') {
+      switchTab('settings');
+    } else if (location.hash === '#mcp') {
+      switchTab('mcp');
+    } else if (location.hash === '#' || location.hash === '') {
+      switchTab('links');
+    }
+  };
+  applyHashTab();
+  window.addEventListener('hashchange', applyHashTab);
 
   // Check for pending URL / links / snipe from context menu or popup
   const storage = await chrome.storage.local.get(['pendingUrl', 'pendingTitle', 'pendingLinks', 'pendingSnipe']);
@@ -203,12 +247,17 @@ function switchTab(tabName) {
   if (settingsPanel) {
     settingsPanel.classList.toggle('hidden', tabName !== 'settings');
   }
+  if (mcpPanel) {
+    mcpPanel.classList.toggle('hidden', tabName !== 'mcp');
+  }
 
   // Update URL hash
   if (tabName === 'tabs') {
     history.replaceState(null, '', '#tabs');
   } else if (tabName === 'settings') {
     history.replaceState(null, '', '#settings');
+  } else if (tabName === 'mcp') {
+    history.replaceState(null, '', '#mcp');
   } else {
     history.replaceState(null, '', '#');
   }
@@ -216,6 +265,14 @@ function switchTab(tabName) {
   // Load settings data when switching to settings tab
   if (tabName === 'settings') {
     loadSettings();
+  }
+
+  // Load & poll MCP bridge status while viewing MCP tab
+  if (tabName === 'mcp') {
+    loadMcpSettings();
+    startMcpStatusPolling();
+  } else {
+    stopMcpStatusPolling();
   }
 }
 
@@ -907,6 +964,9 @@ async function handleLanguageChange() {
     updateLinkCount();
     updateTabsCount();
     updateImportButtons();
+    if (mcpState) {
+      renderMcpState();
+    }
     await loadNotebooks();
 
     const successText = I18n.get('settings_accountChanged').replace('Account changed', 'Language changed');
@@ -1052,3 +1112,296 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
     applyTheme(changes.theme.newValue || 'light');
   }
 });
+
+// ===== Local MCP Bridge Management =====
+
+function initMcpListeners() {
+  if (chrome.runtime && typeof chrome.runtime.getPlatformInfo === 'function') {
+    chrome.runtime.getPlatformInfo(info => {
+      if (info && info.os) {
+        mcpPlatformOs = info.os === 'win' ? 'win' : info.os === 'mac' ? 'mac' : 'linux';
+        if (mcpState) renderMcpArtifacts();
+      }
+    });
+  }
+
+  if (mcpEnabledCheckbox) {
+    mcpEnabledCheckbox.addEventListener('change', async () => {
+      try {
+        mcpState = await sendMessage({
+          cmd: 'mcp-set-enabled',
+          enabled: mcpEnabledCheckbox.checked
+        });
+        renderMcpState();
+      } catch (e) {
+        showStatus('error', e.message);
+      }
+    });
+  }
+
+  if (mcpAllowDeleteCheckbox) {
+    mcpAllowDeleteCheckbox.addEventListener('change', async () => {
+      try {
+        mcpState = await sendMessage({
+          cmd: 'mcp-set-allow-delete',
+          allowDelete: mcpAllowDeleteCheckbox.checked
+        });
+        renderMcpState();
+      } catch (e) {
+        showStatus('error', e.message);
+      }
+    });
+  }
+
+  if (mcpReconnectBtn) {
+    mcpReconnectBtn.addEventListener('click', async () => {
+      try {
+        mcpState = await sendMessage({ cmd: 'mcp-reconnect-now' });
+        renderMcpState();
+      } catch (e) {
+        showStatus('error', e.message);
+      }
+    });
+  }
+
+  if (mcpToggleTokenBtn) {
+    mcpToggleTokenBtn.addEventListener('click', () => {
+      mcpTokenVisible = !mcpTokenVisible;
+      renderMcpTokenVisibility();
+      renderMcpArtifacts();
+    });
+  }
+
+  if (mcpCopyTokenBtn) {
+    mcpCopyTokenBtn.addEventListener('click', async () => {
+      if (!mcpState || !mcpState.token) return;
+      await copyTextToClipboard(
+        mcpState.token,
+        I18n ? I18n.get('mcp_tokenCopied') : 'Bridge token copied!'
+      );
+    });
+  }
+
+  if (mcpRotateTokenBtn) {
+    mcpRotateTokenBtn.addEventListener('click', async () => {
+      try {
+        mcpState = await sendMessage({ cmd: 'mcp-rotate-token' });
+        renderMcpState();
+        showStatus(
+          'success',
+          `✓ ${I18n ? I18n.get('mcp_tokenRotated') : 'Token rotated. Previous agent sessions were disconnected.'}`
+        );
+      } catch (e) {
+        showStatus('error', e.message);
+      }
+    });
+  }
+
+  if (mcpSavePortBtn) {
+    mcpSavePortBtn.addEventListener('click', async () => {
+      const portVal = parseInt(mcpPortInput.value, 10);
+      try {
+        const res = await sendMessage({ cmd: 'mcp-set-port', port: portVal });
+        if (res.error) {
+          showStatus('error', res.error);
+          return;
+        }
+        mcpState = res;
+        renderMcpState();
+        showStatus('success', `✓ ${I18n ? I18n.get('mcp_portSaved') : 'Port updated!'}`);
+      } catch (e) {
+        showStatus('error', e.message);
+      }
+    });
+  }
+
+  if (mcpCopyPromptBtn) {
+    mcpCopyPromptBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.agentPrompt,
+        I18n ? I18n.get('mcp_promptCopied') : 'Agent setup prompt copied!'
+      );
+    });
+  }
+
+  if (mcpCopyPromptSafeBtn) {
+    mcpCopyPromptSafeBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.agentPromptWithoutToken,
+        I18n ? I18n.get('mcp_promptCopied') : 'Agent setup prompt copied!'
+      );
+    });
+  }
+
+  if (mcpCopyConfigBtn) {
+    mcpCopyConfigBtn.addEventListener('click', async () => {
+      const artifacts = buildCurrentMcpArtifacts();
+      if (!artifacts) return;
+      await copyTextToClipboard(
+        artifacts.configJson,
+        I18n ? I18n.get('mcp_configCopied') : 'JSON config copied!'
+      );
+    });
+  }
+
+  if (mcpCopyCliBtn) {
+    mcpCopyCliBtn.addEventListener('click', async () => {
+      const cmd = mcpCliCommand ? mcpCliCommand.textContent : 'npx -y add-to-notebooklm-mcp';
+      await copyTextToClipboard(
+        cmd,
+        I18n ? I18n.get('mcp_cliCopied') : 'Command copied!'
+      );
+    });
+  }
+}
+
+async function copyTextToClipboard(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showStatus('success', `✓ ${successMsg}`);
+  } catch (e) {
+    showStatus('error', e.message);
+  }
+}
+
+async function loadMcpSettings() {
+  try {
+    const res = await sendMessage({ cmd: 'mcp-get-status' });
+    if (res && !res.error) {
+      mcpState = res;
+      renderMcpState();
+    }
+  } catch (e) {
+    console.error('Failed to load MCP bridge status:', e);
+  }
+}
+
+function startMcpStatusPolling() {
+  stopMcpStatusPolling();
+  mcpPollTimer = setInterval(() => {
+    if (currentTab === 'mcp') {
+      loadMcpSettings();
+    }
+  }, 3000);
+}
+
+function stopMcpStatusPolling() {
+  if (mcpPollTimer) {
+    clearInterval(mcpPollTimer);
+    mcpPollTimer = null;
+  }
+}
+
+function buildCurrentMcpArtifacts({ redactToken = false } = {}) {
+  if (!mcpState || !window.McpProtocol) return null;
+  const lang = I18n ? I18n.getLanguage() : 'en';
+  return McpProtocol.buildMcpSetupArtifacts({
+    token: redactToken ? '<PASTE_TOKEN_FROM_EXTENSION>' : mcpState.token,
+    extensionId: mcpState.extensionId || chrome.runtime.id,
+    port: mcpState.port || McpProtocol.DEFAULT_PORT,
+    os: mcpPlatformOs,
+    lang
+  });
+}
+
+function renderMcpTokenVisibility() {
+  if (!mcpTokenInput || !mcpToggleTokenBtn) return;
+  mcpTokenInput.type = mcpTokenVisible ? 'text' : 'password';
+  const labelKey = mcpTokenVisible ? 'mcp_hideToken' : 'mcp_showToken';
+  const fallback = mcpTokenVisible ? 'Hide' : 'Show';
+  mcpToggleTokenBtn.textContent = I18n ? I18n.get(labelKey) : fallback;
+}
+
+function renderMcpArtifacts() {
+  const realArtifacts = buildCurrentMcpArtifacts({ redactToken: false });
+  const previewArtifacts = buildCurrentMcpArtifacts({ redactToken: !mcpTokenVisible });
+  if (!realArtifacts) return;
+
+  if (mcpDownloadMcpbLink) {
+    mcpDownloadMcpbLink.href = realArtifacts.mcpbDownloadUrl;
+  }
+  if (mcpCursorDeeplink) {
+    mcpCursorDeeplink.href = realArtifacts.cursorDeeplink;
+  }
+  if (mcpVscodeDeeplink) {
+    mcpVscodeDeeplink.href = realArtifacts.vscodeDeeplink;
+  }
+  if (mcpCliCommand) {
+    mcpCliCommand.textContent =
+      mcpPlatformOs === 'win' ? 'cmd /c npx -y add-to-notebooklm-mcp' : 'npx -y add-to-notebooklm-mcp';
+  }
+  if (mcpConfigPreview && previewArtifacts) {
+    mcpConfigPreview.textContent = previewArtifacts.configJson;
+  }
+}
+
+function renderMcpState() {
+  if (!mcpState) return;
+
+  if (mcpEnabledCheckbox) {
+    mcpEnabledCheckbox.checked = Boolean(mcpState.enabled);
+  }
+  if (mcpAllowDeleteCheckbox) {
+    mcpAllowDeleteCheckbox.checked = Boolean(mcpState.allowDelete);
+  }
+  if (mcpTokenInput) {
+    mcpTokenInput.value = mcpState.token || '';
+  }
+  if (mcpPortInput && document.activeElement !== mcpPortInput) {
+    mcpPortInput.value = String(mcpState.port || 18423);
+  }
+
+  const st = mcpState.status || { state: 'disabled', connected: false, activeSessions: 0 };
+  if (mcpStatusBanner) {
+    mcpStatusBanner.classList.remove('is-connected', 'is-waiting', 'is-connecting');
+    if (mcpState.enabled) {
+      if (st.connected || st.state === 'connected') {
+        mcpStatusBanner.classList.add('is-connected');
+      } else if (st.state === 'connecting') {
+        mcpStatusBanner.classList.add('is-connecting');
+      } else {
+        mcpStatusBanner.classList.add('is-waiting');
+      }
+    }
+  }
+
+  if (mcpStatusLabel) {
+    let key = 'mcp_statusDisabled';
+    let fallback = 'Bridge disabled';
+    if (mcpState.enabled) {
+      if (st.connected || st.state === 'connected') {
+        key = 'mcp_statusConnected';
+        fallback = 'Connected to local MCP bridge';
+      } else if (st.state === 'connecting') {
+        key = 'mcp_statusConnecting';
+        fallback = 'Connecting to local MCP server...';
+      } else {
+        key = 'mcp_statusWaiting';
+        fallback = 'Waiting for desktop AI agent on 127.0.0.1...';
+      }
+    }
+    mcpStatusLabel.textContent = I18n ? I18n.get(key) : fallback;
+  }
+
+  if (mcpSessionsLabel) {
+    if (mcpState.enabled) {
+      const count = st.activeSessions || 0;
+      mcpSessionsLabel.textContent = I18n
+        ? I18n.get('mcp_sessionsCount', { count })
+        : `Active agent sessions: ${count}`;
+    } else {
+      mcpSessionsLabel.textContent = '';
+    }
+  }
+
+  if (mcpReconnectBtn) {
+    mcpReconnectBtn.disabled = !mcpState.enabled;
+  }
+
+  renderMcpTokenVisibility();
+  renderMcpArtifacts();
+}

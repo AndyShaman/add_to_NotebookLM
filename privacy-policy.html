@@ -18,7 +18,7 @@
 </head>
 <body>
 <h1>Privacy Policy — “Add to NotebookLM” Chrome Extension</h1>
-<p><em>Effective date: August 10, 2026</em></p>
+<p><em>Effective date: December 9, 2026</em></p>
 
 <p>“Add to NotebookLM” (the “Extension”) helps you add web pages, YouTube videos and
 YouTube comments as sources to your own Google Notebook (Gemini Notebook / NotebookLM)
@@ -28,10 +28,12 @@ advertising, no analytics and no telemetry.</p>
 
 <h2>Summary</h2>
 <ul>
-  <li>The Extension does not operate any servers. Your data is processed locally in your
-      browser and is transmitted to exactly one destination: <strong>Google's own services
-      within your own Google account</strong> (notebook.google.com), and only when you
-      explicitly trigger an action.</li>
+  <li>The Extension does not operate any servers. By default, your data is processed locally
+      in your browser and is transmitted to exactly one destination: <strong>Google's own
+      services within your own Google account</strong> (notebook.google.com), and only when
+      you explicitly trigger an action. If you optionally enable the <strong>Local MCP
+      Bridge</strong>, the Extension also communicates over loopback (<code>127.0.0.1</code>)
+      with the desktop AI agent you connect on your own computer.</li>
   <li>The developer receives nothing: no browsing data, no personal data, no usage
       statistics.</li>
   <li>Nothing is sold or shared with third parties. Ever.</li>
@@ -55,9 +57,29 @@ advertising, no analytics and no telemetry.</p>
   <li><strong>YouTube comments and video metadata.</strong> When you explicitly run comment
       import on a YouTube video, comments are fetched, formatted locally and added as text
       sources to your Google Notebook.</li>
-  <li><strong>Settings.</strong> Language, theme, selected account and similar preferences
-      are kept in Chrome extension storage (locally, optionally synced by Chrome to your
-      own browser profile).</li>
+  <li><strong>Settings.</strong> Language, theme, selected account, optional MCP bridge
+      preferences (including a locally generated secret token) and similar preferences are
+      kept in Chrome extension storage (locally, optionally synced by Chrome to your own
+      browser profile; the MCP bridge secret stays strictly in local storage and is never
+      synced).</li>
+</ul>
+
+<h2>Optional Local MCP Bridge</h2>
+<p>The Extension includes an optional <strong>Local MCP Bridge</strong> (Model Context
+Protocol) for connecting desktop AI agents such as Claude Desktop, Cursor, or VS Code to
+your Google Notebook. This feature is <strong>disabled by default</strong>.</p>
+<ul>
+  <li>When you explicitly enable the bridge in the Extension's <em>AI Agents / MCP</em> tab,
+      the Extension connects over the local loopback interface (<code>127.0.0.1</code>,
+      default port <code>18423</code>) to a local MCP server running on the same computer.</li>
+  <li>Every connection is mutually authenticated using a locally generated 384-bit random
+      secret and <code>HMAC-SHA384</code> challenge-response plus per-request signatures.
+      The raw secret is never sent over WebSocket frames or HTTP headers and is never
+      transmitted to the developer or any third-party server.</li>
+  <li>Source deletion via MCP is disabled by default behind a separate opt-in toggle.</li>
+  <li>Any notebook content or query results requested by the desktop AI agent you choose to
+      connect are handed only to that local agent on your computer and are governed by that
+      agent's own privacy policy and settings.</li>
 </ul>
 
 <h2>Authentication</h2>
@@ -68,13 +90,15 @@ anti-CSRF request tokens provided by the Google Notebook page are used in memory
 the actions you request and are not persisted.</p>
 
 <h2>Data sharing</h2>
-<p>The only recipient of any data is Google LLC — specifically, your own Google Notebook
-(notebook.google.com) and YouTube (www.youtube.com) — acting on your explicit request.
-Google's handling of that data is governed by
-<a href="https://policies.google.com/privacy">Google's Privacy Policy</a>.
-There are no other recipients. The developer does not sell or transfer user data to third
-parties; does not use user data for purposes unrelated to the Extension's single purpose
-(managing sources in your Google Notebook); and does not use user data to determine
+<p>By default, the only recipient of any data is Google LLC — specifically, your own Google
+Notebook (notebook.google.com) and YouTube (www.youtube.com) — acting on your explicit
+request. Google's handling of that data is governed by
+<a href="https://policies.google.com/privacy">Google's Privacy Policy</a>. If you explicitly
+enable the optional Local MCP Bridge, notebook data you request through your desktop AI
+agent is passed locally over <code>127.0.0.1</code> to that agent on your computer. There
+are no other recipients. The developer does not sell or transfer user data to third parties;
+does not use user data for purposes unrelated to the Extension's single purpose (managing
+sources and notebooks in your Google Notebook); and does not use user data to determine
 creditworthiness or for lending purposes.</p>
 
 <h2>Data retention</h2>
@@ -83,7 +107,11 @@ when you uninstall the Extension. The Extension keeps no copies of pages, PDFs o
 after they are handed to your Google Notebook.</p>
 
 <h2>Security</h2>
-<p>All network requests go directly from your browser to Google over HTTPS.</p>
+<p>All remote network requests go directly from your browser to Google over HTTPS. When the
+optional Local MCP Bridge is enabled, local WebSocket connections are restricted to
+loopback (<code>127.0.0.1</code>), validated against the Extension's strict
+<code>chrome-extension://</code> Origin, and mutually authenticated with
+<code>HMAC-SHA384</code>.</p>
 
 <h2>Limited Use disclosure</h2>
 <p>The use of information received from Google APIs will adhere to the

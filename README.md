@@ -2,11 +2,11 @@
   <img src="icons/icon128.png" alt="Add to NotebookLM" width="80">
 </p>
 
-<h1 align="center">Add to NotebookLM</h1>
+<h1 align="center">Add to NotebookLM · Gemini Notebook</h1>
 
 <p align="center">
-  Chrome extension for Google NotebookLM.<br>
-  Add web pages, YouTube videos, playlists, channels and comments to your notebooks in one click.
+  Chrome extension for Google Gemini Notebook (NotebookLM).<br>
+  Add web pages, YouTube videos, Shorts, playlists, channels, comments &amp; text snippets, export chats to Markdown/PDF, copy sources, and connect desktop AI agents via local MCP.
 </p>
 
 <p align="center">
@@ -21,7 +21,7 @@
 
 Website: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM is a free Chrome extension that imports sources into Google NotebookLM (Gemini Notebook). It adds the current page in one click and bulk-imports YouTube videos, whole playlists and channels, YouTube comments, web pages, open browser tabs, all links from a page and links from RSS feeds. There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. The code is open source under the MIT license.
+Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemini Notebook (NotebookLM). It adds the current page in one click, snipes highlighted text via right-click, bulk-imports YouTube videos, Shorts, playlists, channels, comments, open tabs, page links and RSS feeds, exports chats to Markdown/PDF with citations, bulk-copies and deletes sources across notebooks, and includes an optional Local MCP Bridge for desktop AI agents (Claude Desktop, Cursor, VS Code, Claude Code). There are no limits, no paid tier, no account and no ads. The extension talks directly from your browser to your own notebook: it uses no servers of its own and collects no analytics or telemetry. Open source under the MIT license.
 
 [Русская версия ниже](#русский)
 
@@ -30,22 +30,34 @@ Add to NotebookLM is a free Chrome extension that imports sources into Google No
 ## Features
 
 **Core**
-- Add the current page to any of your notebooks in one click
-- **Add a page as PDF**: captures the full rendered page and uploads it to NotebookLM as a PDF source
+- Add the current page to any of your notebooks in one click with **instant notebook search**
+- **Highlight & Snipe**: select text on any web page → right-click → save as a Markdown source with title, URL and timestamp
+- **Add a page as PDF**: captures the full rendered page and uploads it to Gemini Notebook (NotebookLM) as a PDF source
 - Create new notebooks directly from the extension
-- "Send to NotebookLM" item in the page and link context menu
+- "Send to Gemini Notebook (NotebookLM)" item in the page and link context menu
 
 **YouTube**
-- Import videos, whole playlists and channels as sources
-- **Import comments**: top or newest comments with replies, sent to the notebook as clean, structured text
+- Import videos, **YouTube Shorts**, whole playlists and channels as sources
+- **Import comments**: top or newest comments with replies (including Shorts), sent to the notebook as clean, structured Markdown
 
-**Bulk tools**
+**Chat & Source Management**
+- **Chat Export (Markdown & Printable PDF)** with resolved source citations
+- **Save Answer / Save Chat as Source** directly into the current or another notebook
+- **Bulk Copy Sources** across notebooks (URLs, YouTube, native Google Drive, text & PDF text fallback)
+- **Bulk Delete Sources** inside a notebook
+- **Sync Google Drive sources** (Docs, Sheets, Slides)
+
+**Bulk Import**
 - Paste a list of links and import them at once
 - Load links from an RSS or Atom feed
 - Grab every link from the current page
 - Import open browser tabs
-- **Bulk delete sources** inside a notebook
-- **Sync Google Drive sources** (Docs, Sheets)
+
+**Optional Local MCP Bridge (AI Agents)**
+- Connect desktop AI agents (**Claude Desktop**, **Cursor**, **VS Code**, **Claude Code**) to your Gemini Notebook (NotebookLM) over loopback (`127.0.0.1`) — **disabled by default**
+- 10 tools: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook`, and opt-in `delete_sources` (separate safety toggle, off by default)
+- 1-click setup from the **AI Agents / MCP** tab: `.mcpb` bundle for Claude Desktop, Cursor & VS Code deeplinks, copyable agent prompt, or `npx -y add-to-notebooklm-mcp` (zero runtime dependencies, multi-agent Hub-or-Join port sharing, E2E mutual `HMAC-SHA384` with 384-bit token)
+- See [`mcp-server/README.md`](mcp-server/README.md) for full MCP documentation
 
 **Settings**
 - Multiple Google accounts
@@ -84,16 +96,25 @@ Add to NotebookLM is a free Chrome extension that imports sources into Google No
 
 | Page | Action |
 |------|--------|
-| Video | Adds the current video |
+| Video / Shorts | Adds the current video or Short |
 | Playlist | Adds all videos from the playlist |
 | Channel | Adds the visible channel videos |
-| Video (comments) | Parses the comments and sends them to the notebook |
+| Video / Shorts (comments) | Parses the comments and sends them to the notebook |
+
+## Optional Local MCP Bridge
+
+1. Open the extension page → **AI Agents / MCP** tab.
+2. Enable **Local MCP Bridge** (off by default) and copy your secret token.
+3. Install in your desktop AI agent:
+   - **Claude Desktop:** download [`add-to-notebooklm.mcpb`](https://github.com/AndyShaman/add_to_NotebookLM/releases/latest/download/add-to-notebooklm.mcpb), double-click to install, and paste the token into **Bridge Token**.
+   - **Cursor / VS Code:** click the 1-click install button inside the extension's **AI Agents / MCP** tab.
+   - **Any MCP client (CLI):** run `npx -y add-to-notebooklm-mcp` (Node.js ≥ 18, zero dependencies) or use the **Copy prompt for agent** button.
 
 ## How it works and privacy
 
 The extension sends requests from your browser directly to your own Google notebook, within the Google account you are signed in to. It has no servers of its own, requires no registration, and collects no analytics or telemetry.
 
-It needs access to notebook.google.com to manage your sources, to www.youtube.com to read video lists and comments when you run an import, and to accounts.google.com to list the Google accounts signed in to the browser. It reads your open tabs only to show them in the tab import list. Access to any other site is requested only at the moment you use "Grab all links from page" or "Load from RSS", and only for that one site.
+It needs access to notebook.google.com to manage your sources, to www.youtube.com to read video lists and comments when you run an import, and to accounts.google.com to list the Google accounts signed in to the browser. It reads your open tabs only to show them in the tab import list. Access to any other site is requested only at the moment you use "Grab all links from page" or "Load from RSS", and only for that one site. If you optionally enable the Local MCP Bridge, the extension connects strictly over loopback (`127.0.0.1`) to your local MCP server with strict `Origin` checking and mutual `HMAC-SHA384` authentication.
 
 ## "Add as PDF" note
 
@@ -101,7 +122,12 @@ PDF capture uses Chrome's debugger API to print the page you chose. While it cap
 
 ## Requirements
 
-A Google account signed in to notebook.google.com.
+- Chrome 120+ and a Google account signed in to `notebook.google.com`.
+- Optional Local MCP Bridge: Node.js ≥ 18 on your computer.
+
+## Support
+
+The extension is 100% free and open source. If you find it useful and want to support development voluntarily, see [SUPPORT.md](SUPPORT.md).
 
 ## License
 
@@ -125,27 +151,39 @@ NotebookLM and Gemini are trademarks of Google LLC. This extension is an indepen
 
 Сайт: https://ai-handler.com/add-to-notebooklm/
 
-Add to NotebookLM — бесплатное Chrome-расширение для удобной работы с Google NotebookLM (Gemini Notebook). Добавляйте веб-страницы, YouTube-видео, комментарии и целые плейлисты в нотбуки в один клик. Расширение массово импортирует видео, плейлисты и каналы YouTube, комментарии, веб-страницы, открытые вкладки, все ссылки со страницы и ссылки из RSS-фидов. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же нотбуком: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
+Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расширение для Google Gemini Notebook (NotebookLM). Добавляйте веб-страницы, видео и Shorts YouTube, комментарии, выделенный текст и целые плейлисты в блокноты в один клик, экспортируйте чаты в Markdown/PDF с цитатами, копируйте и удаляйте источники между блокнотами и подключайте десктопных AI-агентов (Claude Desktop, Cursor, VS Code, Claude Code) через локальный MCP-мост. Без лимитов, без платного тарифа, без регистрации и рекламы. Расширение работает напрямую из вашего браузера с вашим же блокнотом: без собственных серверов, без аналитики и телеметрии. Открытый код, лицензия MIT.
 
 ### Возможности
 
 **Основное**
-- Добавление текущей страницы в нотбук одним кликом
-- **Захват страницы как PDF** — полный снимок отрендеренной страницы, загрузка в NotebookLM как PDF-источник
-- Создание новых нотбуков прямо из расширения
-- Пункт «Send to NotebookLM» в контекстном меню страницы и ссылки
+- Добавление текущей страницы в блокнот одним кликом и **мгновенный поиск по списку блокнотов**
+- **Highlight & Snipe** — выделите текст на любой странице → ПКМ → сохранить как Markdown-источник с заголовком, ссылкой и датой
+- **Захват страницы как PDF** — полный снимок отрендеренной страницы, загрузка в Gemini Notebook (NotebookLM) как PDF-источник
+- Создание новых блокнотов прямо из расширения
+- Пункт «Отправить в Gemini Notebook (NotebookLM)» в контекстном меню страницы и ссылки
 
 **YouTube**
-- Добавление видео, плейлистов и каналов целиком
-- **Парсинг комментариев** — загрузка топ/новых комментариев с ответами, отправка в нотбук как текстовый источник
+- Добавление видео, **YouTube Shorts**, плейлистов и каналов целиком
+- **Парсинг комментариев** — загрузка топ/новых комментариев с ответами (включая Shorts) в виде чистого Markdown
 
-**Инструменты**
-- Массовый импорт ссылок
+**Чат и управление источниками**
+- **Экспорт чата (Markdown и печатный PDF)** с цитатами и ссылками на источники
+- **Сохранить ответ / весь чат как источник** в текущий или другой блокнот
+- **Массовое копирование источников** между блокнотами (URL, YouTube, нативный Google Drive, текст и PDF как текст)
+- **Массовое удаление источников** из блокнота
+- **Синхронизация Google Drive-источников** (Docs, Sheets, Slides)
+
+**Массовый импорт**
+- Массовый импорт списка ссылок
 - Загрузка ссылок из RSS/Atom-фида
 - Сбор всех ссылок с текущей страницы
 - Импорт открытых вкладок браузера
-- **Массовое удаление источников** из нотбука
-- **Синхронизация Google Drive-источников** (Docs, Sheets)
+
+**Опциональный локальный MCP-мост (AI-агенты)**
+- Подключает десктопных AI-агентов (**Claude Desktop**, **Cursor**, **VS Code**, **Claude Code**) к вашим блокнотам Gemini Notebook (NotebookLM) по локальному `127.0.0.1` — **выключен по умолчанию**
+- 10 инструментов: `ping`, `list_notebooks`, `create_notebook`, `get_sources`, `get_source`, `add_url_source`, `add_text_source`, `add_tab_pdf`, `ask_notebook` и `delete_sources` (под отдельным тумблером безопасности, выключенным по умолчанию)
+- Установка в 1 клик со вкладки **AI-агенты / MCP**: пакет `.mcpb` для Claude Desktop, deeplinks для Cursor и VS Code, кнопка «Скопировать промпт для агента» или `npx -y add-to-notebooklm-mcp` (ноль внешних зависимостей, режим Hub-or-Join для одновременной работы нескольких агентов, взаимная аутентификация `HMAC-SHA384` с 384-битным токеном)
+- Подробная документация MCP: [`mcp-server/README.md`](mcp-server/README.md)
 
 **Настройки**
 - Поддержка нескольких Google-аккаунтов
@@ -184,24 +222,38 @@ Add to NotebookLM — бесплатное Chrome-расширение для у
 
 | Страница | Действие |
 |----------|----------|
-| Видео | Добавляет текущее видео |
+| Видео / Shorts | Добавляет текущее видео или Short |
 | Плейлист | Добавляет все видео из плейлиста |
 | Канал | Добавляет видимые видео с канала |
-| Видео (комментарии) | Парсит и отправляет комментарии в нотбук |
+| Видео / Shorts (комментарии) | Парсит и отправляет комментарии в блокнот |
+
+### Локальный MCP-мост (опционально)
+
+1. Откройте страницу расширения → вкладка **AI-агенты / MCP**.
+2. Включите тумблер **Включить локальный MCP-мост** (по умолчанию выключен) и скопируйте секретный токен.
+3. Подключите десктопного агента:
+   - **Claude Desktop:** скачайте [`add-to-notebooklm.mcpb`](https://github.com/AndyShaman/add_to_NotebookLM/releases/latest/download/add-to-notebooklm.mcpb), откройте двойным кликом и вставьте токен в поле **Bridge Token**.
+   - **Cursor / VS Code:** нажмите кнопку установки в 1 клик прямо на вкладке **AI-агенты / MCP**.
+   - **Любой MCP-клиент (CLI):** используйте `npx -y add-to-notebooklm-mcp` (Node.js ≥ 18, без зависимостей) или кнопку **Скопировать промпт для агента**.
 
 ### Как работает и приватность
 
-Расширение отправляет запросы из вашего браузера напрямую в ваш же Google-нотбук, в рамках Google-аккаунта, под которым вы вошли. У него нет собственных серверов, оно не требует регистрации и не собирает аналитику и телеметрию.
+Расширение отправляет запросы из вашего браузера напрямую в ваш же Google-блокнот, в рамках Google-аккаунта, под которым вы вошли. У него нет собственных серверов, оно не требует регистрации и не собирает аналитику и телеметрию.
 
-Ему нужен доступ к notebook.google.com, чтобы управлять вашими источниками, к www.youtube.com, чтобы читать списки видео и комментарии при импорте, и к accounts.google.com, чтобы показать Google-аккаунты, вошедшие в браузер. Открытые вкладки расширение читает только для списка импорта вкладок. Доступ к любому другому сайту запрашивается только в момент использования «Собрать все ссылки со страницы» или «Загрузить из RSS» и только для этого одного сайта.
+Ему нужен доступ к notebook.google.com, чтобы управлять вашими источниками, к www.youtube.com, чтобы читать списки видео и комментарии при импорте, и к accounts.google.com, чтобы показать Google-аккаунты, вошедшие в браузер. Открытые вкладки расширение читает только для списка импорта вкладок. Доступ к любому другому сайту запрашивается только в момент использования «Собрать все ссылки со страницы» или «Загрузить из RSS» и только для этого одного сайта. При явном включении локального MCP-моста расширение подключается строго по `127.0.0.1` к локальному серверу со строгой проверкой `Origin` и взаимной аутентификацией `HMAC-SHA384`.
 
 ### О функции «Добавить как PDF»
 
-Кнопка «Добавить как PDF» делает полный снимок страницы через debugger API Chrome и загружает его в NotebookLM как PDF-источник. Во время захвата Chrome показывает стандартное уведомление о том, что расширение запустило отладку. Это ожидаемо: уведомление действует только в момент захвата, а расширение использует единственную команду «страница в PDF». Используйте эту функцию для длинных статей и страниц с динамическим контентом, где обычное добавление по URL даёт неполный результат.
+Кнопка «Добавить как PDF» делает полный снимок страницы через debugger API Chrome и загружает его в Gemini Notebook (NotebookLM) как PDF-источник. Во время захвата Chrome показывает стандартное уведомление о том, что расширение запустило отладку. Это ожидаемо: уведомление действует только в момент захвата, а расширение использует единственную команду «страница в PDF». Используйте эту функцию для длинных статей и страниц с динамическим контентом, где обычное добавление по URL даёт неполный результат.
 
 ### Требования
 
-Google-аккаунт со входом на notebook.google.com.
+- Chrome 120+ и Google-аккаунт со входом на `notebook.google.com`.
+- Для опционального локального MCP-моста: Node.js ≥ 18.
+
+### Поддержать проект
+
+Расширение полностью бесплатно и с открытым кодом. Добровольно поддержать разработку можно по ссылкам в [SUPPORT.md](SUPPORT.md).
 
 ### Лицензия
 

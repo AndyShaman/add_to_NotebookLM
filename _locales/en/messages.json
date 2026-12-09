@@ -572,5 +572,171 @@
   "export_emptyChat": {
     "message": "No chat messages to export.",
     "description": "Message when chat has no turns"
+  },
+  "mcp_tab": {
+    "message": "AI Agents / MCP",
+    "description": "MCP bridge settings tab label"
+  },
+  "mcp_title": {
+    "message": "Local MCP Bridge for AI Agents",
+    "description": "MCP bridge panel heading"
+  },
+  "mcp_statusDisabled": {
+    "message": "Bridge disabled",
+    "description": "MCP status when bridge toggle is off"
+  },
+  "mcp_statusWaiting": {
+    "message": "Waiting for desktop AI agent on 127.0.0.1...",
+    "description": "MCP status when enabled and waiting for local hub"
+  },
+  "mcp_statusConnecting": {
+    "message": "Connecting to local MCP server...",
+    "description": "MCP status while opening loopback socket"
+  },
+  "mcp_statusConnected": {
+    "message": "Connected to local MCP bridge",
+    "description": "MCP status when connected to local hub"
+  },
+  "mcp_sessionsCount": {
+    "message": "Active agent sessions: $COUNT$",
+    "description": "Number of authenticated AI agent sessions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "mcp_reconnect": {
+    "message": "Reconnect",
+    "description": "Button to reconnect MCP bridge immediately"
+  },
+  "mcp_enableBridge": {
+    "message": "Enable Local MCP Bridge",
+    "description": "Master opt-in toggle for MCP bridge"
+  },
+  "mcp_dataFlowNotice": {
+    "message": "Runs strictly locally on 127.0.0.1. Notebook data is shared only with the desktop AI agent you connect — never with the extension developer.",
+    "description": "Privacy and data-flow notice for MCP bridge"
+  },
+  "mcp_allowDelete": {
+    "message": "Allow agent to delete sources",
+    "description": "Separate opt-in toggle allowing MCP delete_sources tool"
+  },
+  "mcp_allowDeleteWarning": {
+    "message": "Off by default for safety. Enable only when you explicitly want a connected AI agent to remove sources from your notebooks.",
+    "description": "Warning hint under allow delete toggle"
+  },
+  "mcp_tokenLabel": {
+    "message": "Bridge Token (384-bit HMAC-SHA384 secret):",
+    "description": "Secret bridge token label"
+  },
+  "mcp_showToken": {
+    "message": "Show",
+    "description": "Reveal secret token button"
+  },
+  "mcp_hideToken": {
+    "message": "Hide",
+    "description": "Mask secret token button"
+  },
+  "mcp_copyToken": {
+    "message": "Copy token",
+    "description": "Copy bridge token button"
+  },
+  "mcp_rotateToken": {
+    "message": "Rotate token",
+    "description": "Generate new bridge token and revoke old sessions"
+  },
+  "mcp_tokenCopied": {
+    "message": "Bridge token copied!",
+    "description": "Status message after copying token"
+  },
+  "mcp_tokenRotated": {
+    "message": "Token rotated. Previous agent sessions were disconnected.",
+    "description": "Status message after rotating token"
+  },
+  "mcp_portLabel": {
+    "message": "Local port (127.0.0.1):",
+    "description": "Local loopback port label"
+  },
+  "mcp_savePort": {
+    "message": "Save port",
+    "description": "Save custom port button"
+  },
+  "mcp_portSaved": {
+    "message": "Port updated!",
+    "description": "Status message after saving port"
+  },
+  "mcp_promptTitle": {
+    "message": "Quick Setup Prompt for Any AI Agent",
+    "description": "Card title for copyable agent prompt"
+  },
+  "mcp_promptDesc": {
+    "message": "Paste this 3-line instruction into Claude Code, Cursor, or another desktop agent. Tip: if you prefer not to paste your secret into a cloud chat log, use the button without the token and paste it locally.",
+    "description": "Description for agent prompt card"
+  },
+  "mcp_copyPrompt": {
+    "message": "Copy prompt for agent",
+    "description": "Copy agent setup prompt including token"
+  },
+  "mcp_copyPromptSafe": {
+    "message": "Copy prompt without token",
+    "description": "Copy agent setup prompt with placeholder instead of token"
+  },
+  "mcp_copyConfig": {
+    "message": "Copy JSON config",
+    "description": "Copy standard mcpServers JSON config"
+  },
+  "mcp_promptCopied": {
+    "message": "Agent setup prompt copied!",
+    "description": "Toast after copying agent prompt"
+  },
+  "mcp_configCopied": {
+    "message": "JSON config copied!",
+    "description": "Toast after copying JSON config"
+  },
+  "mcp_claudeTitle": {
+    "message": "Claude Desktop (.mcpb bundle)",
+    "description": "Card title for Claude Desktop .mcpb bundle"
+  },
+  "mcp_claudeDesc": {
+    "message": "Download the .mcpb bundle, double-click to install in Claude Desktop, and paste your copied token into Bridge Token.",
+    "description": "Instructions for installing .mcpb in Claude Desktop"
+  },
+  "mcp_downloadMcpb": {
+    "message": "Download .mcpb for Claude Desktop",
+    "description": "Download link button for .mcpb"
+  },
+  "mcp_ideTitle": {
+    "message": "1-Click Install: Cursor & VS Code",
+    "description": "Card title for Cursor and VS Code deeplinks"
+  },
+  "mcp_ideDesc": {
+    "message": "Requires Node.js 18+. The launch command is tailored automatically for your operating system.",
+    "description": "Description for IDE 1-click deeplinks"
+  },
+  "mcp_installCursor": {
+    "message": "Install in Cursor",
+    "description": "Cursor 1-click install deeplink"
+  },
+  "mcp_installVscode": {
+    "message": "Install in VS Code",
+    "description": "VS Code 1-click install deeplink"
+  },
+  "mcp_cliTitle": {
+    "message": "CLI / Manual Configuration",
+    "description": "Card title for CLI npx command"
+  },
+  "mcp_cliDesc": {
+    "message": "Run via npx (zero dependencies, Node.js 18+). Multiple desktop agents share the local port automatically.",
+    "description": "Description for npx CLI command"
+  },
+  "mcp_copyCli": {
+    "message": "Copy command",
+    "description": "Copy npx command button"
+  },
+  "mcp_cliCopied": {
+    "message": "Command copied!",
+    "description": "Toast after copying CLI command"
   }
 }

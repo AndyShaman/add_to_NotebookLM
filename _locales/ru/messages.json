@@ -572,5 +572,171 @@
   "export_emptyChat": {
     "message": "В чате нет сообщений для экспорта.",
     "description": "Сообщение о пустом чате"
+  },
+  "mcp_tab": {
+    "message": "AI-агенты / MCP",
+    "description": "Вкладка настроек MCP-моста"
+  },
+  "mcp_title": {
+    "message": "Локальный MCP-мост для AI-агентов",
+    "description": "Заголовок панели MCP-моста"
+  },
+  "mcp_statusDisabled": {
+    "message": "Мост выключен",
+    "description": "Статус MCP когда тумблер выключен"
+  },
+  "mcp_statusWaiting": {
+    "message": "Ожидание десктопного AI-агента на 127.0.0.1...",
+    "description": "Статус MCP при ожидании локального сервера"
+  },
+  "mcp_statusConnecting": {
+    "message": "Подключение к локальному MCP-серверу...",
+    "description": "Статус MCP во время установки соединения"
+  },
+  "mcp_statusConnected": {
+    "message": "Подключено к локальному MCP-мосту",
+    "description": "Статус MCP при активном подключении"
+  },
+  "mcp_sessionsCount": {
+    "message": "Активных сессий агентов: $COUNT$",
+    "description": "Количество авторизованных сессий AI-агентов",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "mcp_reconnect": {
+    "message": "Переподключиться",
+    "description": "Кнопка принудительного переподключения MCP"
+  },
+  "mcp_enableBridge": {
+    "message": "Включить локальный MCP-мост",
+    "description": "Главный тумблер включения MCP-моста"
+  },
+  "mcp_dataFlowNotice": {
+    "message": "Работает строго локально на 127.0.0.1. Данные блокнотов передаются только десктопному AI-агенту, которого вы подключили, и никогда — автору расширения.",
+    "description": "Уведомление о потоке данных MCP-моста"
+  },
+  "mcp_allowDelete": {
+    "message": "Разрешить агенту удаление источников",
+    "description": "Отдельный тумблер разрешения инструмента delete_sources"
+  },
+  "mcp_allowDeleteWarning": {
+    "message": "Выключено по умолчанию для безопасности. Включайте только тогда, когда осознанно разрешаете подключённому агенту удалять источники.",
+    "description": "Предупреждение под тумблером удаления"
+  },
+  "mcp_tokenLabel": {
+    "message": "Токен моста (384-битный секрет HMAC-SHA384):",
+    "description": "Метка поля секретного токена"
+  },
+  "mcp_showToken": {
+    "message": "Показать",
+    "description": "Кнопка показа секретного токена"
+  },
+  "mcp_hideToken": {
+    "message": "Скрыть",
+    "description": "Кнопка скрытия секретного токена"
+  },
+  "mcp_copyToken": {
+    "message": "Скопировать токен",
+    "description": "Кнопка копирования токена"
+  },
+  "mcp_rotateToken": {
+    "message": "Сменить токен",
+    "description": "Кнопка ротации токена и сброса старых сессий"
+  },
+  "mcp_tokenCopied": {
+    "message": "Токен моста скопирован!",
+    "description": "Сообщение после копирования токена"
+  },
+  "mcp_tokenRotated": {
+    "message": "Токен обновлён. Предыдущие сессии агентов отключены.",
+    "description": "Сообщение после ротации токена"
+  },
+  "mcp_portLabel": {
+    "message": "Локальный порт (127.0.0.1):",
+    "description": "Метка поля локального порта"
+  },
+  "mcp_savePort": {
+    "message": "Сохранить порт",
+    "description": "Кнопка сохранения порта"
+  },
+  "mcp_portSaved": {
+    "message": "Порт обновлён!",
+    "description": "Сообщение после сохранения порта"
+  },
+  "mcp_promptTitle": {
+    "message": "Быстрый промпт для любого AI-агента",
+    "description": "Заголовок карточки с промптом настройки"
+  },
+  "mcp_promptDesc": {
+    "message": "Вставьте эти 3 строки в Claude Code, Cursor или другой десктопный агент. Совет: если не хотите отправлять секрет в историю облачного чата, скопируйте вариант без токена и вставьте его локально.",
+    "description": "Описание карточки промпта настройки"
+  },
+  "mcp_copyPrompt": {
+    "message": "Скопировать промпт для агента",
+    "description": "Кнопка копирования промпта с токеном"
+  },
+  "mcp_copyPromptSafe": {
+    "message": "Промпт без токена",
+    "description": "Кнопка копирования промпта с плейсхолдером вместо токена"
+  },
+  "mcp_copyConfig": {
+    "message": "Скопировать JSON-конфиг",
+    "description": "Кнопка копирования JSON-конфигурации"
+  },
+  "mcp_promptCopied": {
+    "message": "Промпт для агента скопирован!",
+    "description": "Сообщение после копирования промпта"
+  },
+  "mcp_configCopied": {
+    "message": "JSON-конфиг скопирован!",
+    "description": "Сообщение после копирования JSON-конфига"
+  },
+  "mcp_claudeTitle": {
+    "message": "Claude Desktop (пакет .mcpb)",
+    "description": "Заголовок карточки .mcpb для Claude Desktop"
+  },
+  "mcp_claudeDesc": {
+    "message": "Скачайте файл .mcpb, откройте двойным кликом для установки в Claude Desktop и вставьте скопированный токен в поле Bridge Token.",
+    "description": "Инструкция установки .mcpb в Claude Desktop"
+  },
+  "mcp_downloadMcpb": {
+    "message": "Скачать .mcpb для Claude Desktop",
+    "description": "Кнопка скачивания .mcpb"
+  },
+  "mcp_ideTitle": {
+    "message": "Установка в 1 клик: Cursor и VS Code",
+    "description": "Заголовок карточки deeplinks для Cursor и VS Code"
+  },
+  "mcp_ideDesc": {
+    "message": "Требуется Node.js 18+. Команда запуска подбирается автоматически под вашу ОС.",
+    "description": "Подсказка под ссылками Cursor и VS Code"
+  },
+  "mcp_installCursor": {
+    "message": "Установить в Cursor",
+    "description": "Кнопка установки в Cursor"
+  },
+  "mcp_installVscode": {
+    "message": "Установить в VS Code",
+    "description": "Кнопка установки в VS Code"
+  },
+  "mcp_cliTitle": {
+    "message": "CLI / Ручная настройка",
+    "description": "Заголовок карточки CLI-команды npx"
+  },
+  "mcp_cliDesc": {
+    "message": "Запуск через npx (ноль зависимостей, Node.js 18+). Несколько десктопных агентов автоматически делят один локальный порт.",
+    "description": "Описание CLI-команды"
+  },
+  "mcp_copyCli": {
+    "message": "Копировать команду",
+    "description": "Кнопка копирования CLI-команды"
+  },
+  "mcp_cliCopied": {
+    "message": "Команда скопирована!",
+    "description": "Сообщение после копирования CLI-команды"
   }
 }
