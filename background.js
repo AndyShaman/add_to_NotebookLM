@@ -7,7 +7,8 @@ importScripts(
   'lib/notebooklm-rpc.js',
   'lib/notebooklm-export.js',
   'lib/mcp-protocol.js',
-  'lib/mcp-bridge-client.js'
+  'lib/mcp-bridge-client.js',
+  'lib/review-prompt.js'
 );
 
 // ============================================
@@ -870,6 +871,26 @@ function flashActionBadge(text, color = '#34C759', durationMs = 3000) {
   }
 }
 
+// Serialized controller for the non-nagging review prompt state machine
+const reviewPromptController =
+  typeof ReviewPrompt !== 'undefined' &&
+  ReviewPrompt &&
+  typeof ReviewPrompt.createController === 'function' &&
+  chrome?.storage?.local
+    ? ReviewPrompt.createController(chrome.storage.local)
+    : null;
+
+// Record a successful user action for the non-nagging review prompt (non-fatal)
+async function recordReviewSuccess() {
+  try {
+    if (reviewPromptController) {
+      await reviewPromptController.recordSuccess();
+    }
+  } catch (e) {
+    // Non-fatal
+  }
+}
+
 // Handle messages from popup and content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   handleMessage(request, sender)
@@ -921,6 +942,11 @@ async function handleMessage(request, sender) {
     'get-parse-status',
     'cancel-parse',
     'open-export-preview',
+    'review-prompt-record',
+    'review-prompt-claim',
+    'review-prompt-release',
+    'review-prompt-rate',
+    'review-prompt-dismiss',
     'mcp-get-status',
     'mcp-set-enabled',
     'mcp-set-allow-delete',
@@ -999,11 +1025,21 @@ async function handleMessage(request, sender) {
     case 'get-chat-history':
       return await getChatHistory(params.notebookId, tokens);
 
-    case 'open-export-preview':
-      return await openExportPreview(params);
+    case 'open-export-preview': {
+      const result = await openExportPreview(params);
+      if (result && result.success) {
+        await recordReviewSuccess();
+      }
+      return result;
+    }
 
-    case 'save-chat-as-source':
-      return await addTextSource(params.targetNotebookId, params.text, params.title, tokens);
+    case 'save-chat-as-source': {
+      const result = await addTextSource(params.targetNotebookId, params.text, params.title, tokens);
+      if (result && result.success && !result.error) {
+        await recordReviewSuccess();
+      }
+      return result;
+    }
 
     case 'copy-sources':
       return await copySources(params.sourceNotebookId, params.targetNotebookId, params.sourceIds, tokens);
@@ -1073,6 +1109,47 @@ async function handleMessage(request, sender) {
       }
       doParseComments(params.notebookId, params.videoId, params.tabId, authuser);
       return { started: true };
+
+    case 'review-prompt-record':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        await reviewPromptController.recordSuccess();
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-claim':
+      try {
+        if (!reviewPromptController) return { show: false };
+        return await reviewPromptController.claimShow(Date.now());
+      } catch (error) {
+        return { show: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-release':
+      try {
+        if (!reviewPromptController) return { released: false };
+        return await reviewPromptController.releaseShow(params.claimedAt, params.previousState);
+      } catch (error) {
+        return { released: false, ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-rate':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        return await reviewPromptController.markRated(Date.now());
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-dismiss':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        return await reviewPromptController.markDismissed(Date.now());
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
 
     case 'mcp-get-status':
       return await getMcpUiStatus();
@@ -1273,7 +1350,11 @@ async function syncDriveSources(notebookId, tokens = null) {
 // Copy selected sources between notebooks
 async function copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
   try {
-    return await NotebookLMAPI.copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens);
+    const result = await NotebookLMAPI.copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens);
+    if (result && !result.error && result.copied > 0) {
+      await recordReviewSuccess();
+    }
+    return result;
   } catch (error) {
     return { error: error.message };
   }
@@ -1708,6 +1789,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       try {
         const tokens = await NotebookLMAPI.getTokens(authuser);
         await NotebookLMAPI.addTextSource(lastNotebook, snipe.text, snipe.title, tokens);
+        await recordReviewSuccess();
         flashActionBadge('✓', '#34C759', 3000);
         return;
       } catch (error) {

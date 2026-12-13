@@ -33,6 +33,7 @@ let youtubeVideoUrls = []; // For playlists/channels
 let isOperationBusy = false;
 let isParseActive = false;
 let activeParseNotebookId = null;
+let isReviewPromptInFlight = false;
 
 async function init() {
   // Initialize localization first
@@ -645,53 +646,84 @@ function showSuccessWithActions(
   statusDiv.appendChild(actionsDiv);
 }
 
-// Count successful imports for the review prompt
+// Count successful imports for the review prompt (serialized via background controller)
 async function recordImportSuccess() {
-  const { importSuccessCount = 0 } = await chrome.storage.local.get('importSuccessCount');
-  await chrome.storage.local.set({ importSuccessCount: importSuccessCount + 1 });
+  try {
+    await sendMessage({ cmd: 'review-prompt-record' });
+  } catch (_) {
+    // Non-fatal: review counter errors must never break an import
+  }
 }
 
-// Ask for a Chrome Web Store review after 5 successful imports
+// Ask for a Chrome Web Store review after 5 successful imports (non-nagging, max 2 shows, 14-day cooldown)
 async function maybeShowReviewPrompt() {
-  const { importSuccessCount = 0, reviewPromptState, reviewPromptAsks = 0 } =
-    await chrome.storage.local.get(['importSuccessCount', 'reviewPromptState', 'reviewPromptAsks']);
-  if (importSuccessCount < 5 || reviewPromptState === 'done') return;
-  // The success message may have been replaced while storage was read
-  if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
+  if (typeof ReviewPrompt === 'undefined' || !ReviewPrompt) return;
+  if (isReviewPromptInFlight) return;
+  if (!statusDiv || !statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
 
-  const promptDiv = document.createElement('div');
-  promptDiv.className = 'review-prompt';
+  isReviewPromptInFlight = true;
+  try {
+    const claim = await sendMessage({ cmd: 'review-prompt-claim' });
+    if (!claim || !claim.show) return;
 
-  const textDiv = document.createElement('div');
-  textDiv.textContent = t('review_prompt', 'Enjoying the extension? A review helps others find it.');
+    // The success message may have been replaced while claiming in background
+    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) {
+      try {
+        await sendMessage({
+          cmd: 'review-prompt-release',
+          claimedAt: claim.claimedAt,
+          previousState: claim.previousState
+        });
+      } catch (_) {
+        // Non-fatal
+      }
+      return;
+    }
 
-  const actionsDiv = document.createElement('div');
-  actionsDiv.className = 'review-prompt-actions';
+    const promptDiv = document.createElement('div');
+    promptDiv.className = 'review-prompt';
 
-  const rateBtn = document.createElement('button');
-  rateBtn.className = 'btn btn-secondary';
-  rateBtn.textContent = t('review_rate', 'Rate it ★');
-  rateBtn.addEventListener('click', async () => {
-    await chrome.storage.local.set({ reviewPromptState: 'done' });
-    promptDiv.remove();
-    chrome.tabs.create({ url: 'https://chromewebstore.google.com/detail/pdkgjccfmjghjelcogecndopngnjhope/reviews' });
-  });
+    const textDiv = document.createElement('div');
+    textDiv.textContent = t('review_prompt', 'Enjoying the extension? A review helps others find it.');
 
-  const laterBtn = document.createElement('button');
-  laterBtn.className = 'review-later';
-  laterBtn.textContent = t('review_later', 'Not now');
-  laterBtn.addEventListener('click', async () => {
-    promptDiv.remove();
-    const update = { importSuccessCount: 0, reviewPromptAsks: reviewPromptAsks + 1 };
-    if (reviewPromptAsks >= 2) update.reviewPromptState = 'done';
-    await chrome.storage.local.set(update);
-  });
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'review-prompt-actions';
 
-  actionsDiv.appendChild(rateBtn);
-  actionsDiv.appendChild(laterBtn);
-  promptDiv.appendChild(textDiv);
-  promptDiv.appendChild(actionsDiv);
-  statusDiv.appendChild(promptDiv);
+    const rateBtn = document.createElement('button');
+    rateBtn.className = 'btn btn-secondary';
+    rateBtn.textContent = t('review_rate', 'Rate it ★');
+    rateBtn.addEventListener('click', async () => {
+      promptDiv.remove();
+      try {
+        await sendMessage({ cmd: 'review-prompt-rate' });
+      } catch (_) {
+        // Non-fatal
+      }
+      chrome.tabs.create({ url: ReviewPrompt.REVIEWS_URL });
+    });
+
+    const laterBtn = document.createElement('button');
+    laterBtn.className = 'review-later';
+    laterBtn.textContent = t('review_later', 'Not now');
+    laterBtn.addEventListener('click', async () => {
+      promptDiv.remove();
+      try {
+        await sendMessage({ cmd: 'review-prompt-dismiss' });
+      } catch (_) {
+        // Non-fatal
+      }
+    });
+
+    actionsDiv.appendChild(rateBtn);
+    actionsDiv.appendChild(laterBtn);
+    promptDiv.appendChild(textDiv);
+    promptDiv.appendChild(actionsDiv);
+    statusDiv.appendChild(promptDiv);
+  } catch (_) {
+    // Non-fatal: messaging/storage errors must never break the popup
+  } finally {
+    isReviewPromptInFlight = false;
+  }
 }
 
 // Show new notebook modal

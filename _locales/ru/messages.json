@@ -4,7 +4,7 @@
     "description": "Название расширения"
   },
   "extDescription": {
-    "message": "Бесплатно и без лимитов. Импорт YouTube, Shorts, комментариев и веба в Gemini Notebook (NotebookLM). Экспорт чата, копирование.",
+    "message": "YouTube, Shorts, плейлисты, комментарии и сайты в Gemini Notebook (NotebookLM). Экспорт чатов, копирование и локальный MCP.",
     "description": "Описание расширения"
   },
   "popup_currentPage": {
@@ -758,5 +758,9 @@
   "mcp_cliCopied": {
     "message": "Команда скопирована!",
     "description": "Сообщение после копирования CLI-команды"
+  },
+  "mcp_windowsNodeHint": {
+    "message": "На Windows нет Node.js? Установите один раз в PowerShell: winget install OpenJS.NodeJS.LTS",
+    "description": "Подсказка для установки Node.js LTS на Windows через winget"
   }
 }

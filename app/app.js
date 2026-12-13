@@ -33,6 +33,7 @@ let notebookPicker = null;
 let pendingSnipe = null;
 let pendingSnipeStorageKey = null;
 let isOperationBusy = false;
+let isReviewPromptInFlight = false;
 let mcpState = null;
 let mcpPlatformOs = 'mac';
 let mcpTokenVisible = false;
@@ -700,6 +701,7 @@ async function handleImportPendingSnipe() {
     const openText = I18n ? I18n.get('bulk_openNotebook') : 'Open notebook';
     showStatus('success', `✓ ${successText}`, { url: notebookUrl, text: `${openText} →` });
     await recordImportSuccess();
+    await maybeShowReviewPrompt();
     await loadNotebooks();
   } catch (error) {
     showStatus('error', error.message);
@@ -839,6 +841,7 @@ async function importUrls(notebookId, urls) {
         text: `${openText} →`
       });
       await recordImportSuccess();
+      await maybeShowReviewPrompt();
 
       // Clear inputs
       if (currentTab === 'links') {
@@ -871,10 +874,114 @@ async function importUrls(notebookId, urls) {
   }
 }
 
-// Count successful imports for the review prompt shown in the popup
+// Count successful imports for the review prompt (serialized via background controller)
 async function recordImportSuccess() {
-  const { importSuccessCount = 0 } = await chrome.storage.local.get('importSuccessCount');
-  await chrome.storage.local.set({ importSuccessCount: importSuccessCount + 1 });
+  try {
+    await sendMessage({ cmd: 'review-prompt-record' });
+  } catch (_) {
+    // Non-fatal: review counter errors must never break an import
+  }
+}
+
+// Ask for a Chrome Web Store review inline inside #status (non-nagging, max 2 shows, 14-day cooldown)
+async function maybeShowReviewPrompt() {
+  if (typeof ReviewPrompt === 'undefined' || !ReviewPrompt) return;
+  if (isReviewPromptInFlight) return;
+  if (!statusDiv || !statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
+
+  isReviewPromptInFlight = true;
+  let shouldRestoreAutoHide = false;
+  if (statusTimeout) {
+    clearTimeout(statusTimeout);
+    statusTimeout = null;
+    shouldRestoreAutoHide = true;
+  }
+
+  try {
+    const claim = await sendMessage({ cmd: 'review-prompt-claim' });
+    if (!claim || !claim.show) return;
+
+    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) {
+      try {
+        await sendMessage({
+          cmd: 'review-prompt-release',
+          claimedAt: claim.claimedAt,
+          previousState: claim.previousState
+        });
+      } catch (_) {
+        // Non-fatal
+      }
+      return;
+    }
+
+    const promptDiv = document.createElement('div');
+    promptDiv.className = 'review-prompt';
+
+    const textDiv = document.createElement('div');
+    textDiv.textContent = I18n
+      ? I18n.get('review_prompt')
+      : 'Enjoying the extension? A review helps others find it.';
+
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'review-prompt-actions';
+
+    const rateBtn = document.createElement('button');
+    rateBtn.className = 'btn btn-secondary';
+    rateBtn.textContent = I18n ? I18n.get('review_rate') : 'Rate it ★';
+    rateBtn.addEventListener('click', async () => {
+      promptDiv.remove();
+      hideStatus();
+      try {
+        await sendMessage({ cmd: 'review-prompt-rate' });
+      } catch (_) {
+        // Non-fatal
+      }
+      chrome.tabs.create({ url: ReviewPrompt.REVIEWS_URL });
+    });
+
+    const laterBtn = document.createElement('button');
+    laterBtn.className = 'review-later';
+    laterBtn.textContent = I18n ? I18n.get('review_later') : 'Not now';
+    laterBtn.addEventListener('click', async () => {
+      promptDiv.remove();
+      hideStatus();
+      try {
+        await sendMessage({ cmd: 'review-prompt-dismiss' });
+      } catch (_) {
+        // Non-fatal
+      }
+    });
+
+    actionsDiv.appendChild(rateBtn);
+    actionsDiv.appendChild(laterBtn);
+    promptDiv.appendChild(textDiv);
+    promptDiv.appendChild(actionsDiv);
+    statusDiv.appendChild(promptDiv);
+
+    // Give the user 15s to notice the inline review prompt, then auto-hide cleanly
+    if (statusTimeout) {
+      clearTimeout(statusTimeout);
+    }
+    statusTimeout = setTimeout(() => {
+      hideStatus();
+    }, 15000);
+    shouldRestoreAutoHide = false;
+  } catch (_) {
+    // Non-fatal: messaging/storage errors must never break the app page
+  } finally {
+    if (
+      shouldRestoreAutoHide &&
+      statusTimeout === null &&
+      statusDiv &&
+      statusDiv.classList.contains('success') &&
+      !statusDiv.querySelector('.review-prompt')
+    ) {
+      statusTimeout = setTimeout(() => {
+        hideStatus();
+      }, 5000);
+    }
+    isReviewPromptInFlight = false;
+  }
 }
 
 // Show progress bar
@@ -932,6 +1039,10 @@ function showStatus(type, message, link = null) {
 
 // Hide status message
 function hideStatus() {
+  if (statusTimeout) {
+    clearTimeout(statusTimeout);
+    statusTimeout = null;
+  }
   statusDiv.className = 'status';
 }
 
