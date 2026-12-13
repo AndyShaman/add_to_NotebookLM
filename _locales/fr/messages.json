@@ -1,0 +1,766 @@
+{
+  "extName": {
+    "message": "Add to NotebookLM · Gemini Notebook",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "Importez pages web, YouTube et Shorts dans Gemini Notebook (NotebookLM), exportez chats en MD/PDF, copiez sources et pont MCP local.",
+    "description": "Extension description"
+  },
+  "popup_currentPage": {
+    "message": "Page actuelle :",
+    "description": "Current page label"
+  },
+  "popup_selectNotebook": {
+    "message": "Ajouter au carnet :",
+    "description": "Notebook selection label"
+  },
+  "popup_addToNotebook": {
+    "message": "Ajouter au carnet",
+    "description": "Add button text"
+  },
+  "popup_addVideo": {
+    "message": "Ajouter la vidéo au carnet",
+    "description": "Add video button text"
+  },
+  "popup_addPlaylist": {
+    "message": "Ajouter la playlist au carnet",
+    "description": "Add playlist button text"
+  },
+  "popup_addAllPlaylist": {
+    "message": "Ajouter toutes les vidéos de la playlist",
+    "description": "Add all playlist videos button text"
+  },
+  "popup_addChannelVideos": {
+    "message": "Ajouter les vidéos de la chaîne au carnet",
+    "description": "Add channel videos button text"
+  },
+  "popup_createNotebook": {
+    "message": "Créer un nouveau carnet",
+    "description": "Create notebook button"
+  },
+  "popup_bulkImport": {
+    "message": "Import groupé",
+    "description": "Bulk import button"
+  },
+  "popup_fromTabs": {
+    "message": "Depuis les onglets",
+    "description": "Import from tabs button"
+  },
+  "popup_loading": {
+    "message": "Chargement...",
+    "description": "Loading state"
+  },
+  "popup_loadingNotebooks": {
+    "message": "Chargement des carnets...",
+    "description": "Loading notebooks"
+  },
+  "popup_success": {
+    "message": "Ajouté avec succès !",
+    "description": "Success message"
+  },
+  "popup_error": {
+    "message": "Échec de l'ajout. Veuillez réessayer.",
+    "description": "Error message"
+  },
+  "popup_createdAddFailed": {
+    "message": "Carnet créé, mais l'ajout de la page a échoué",
+    "description": "Partial result: notebook created but source not added"
+  },
+  "popup_loginRequired": {
+    "message": "Veuillez d'abord vous connecter à Gemini Notebook (NotebookLM)",
+    "description": "Login required message"
+  },
+  "popup_noNotebooks": {
+    "message": "Aucun carnet trouvé",
+    "description": "No notebooks message"
+  },
+  "popup_tools": {
+    "message": "Outils :",
+    "description": "Tools section label"
+  },
+  "popup_openNotebook": {
+    "message": "Ouvrir le carnet",
+    "description": "Open notebook button"
+  },
+  "popup_cancel": {
+    "message": "Annuler",
+    "description": "Cancel button"
+  },
+  "popup_createAndAdd": {
+    "message": "Créer et ajouter",
+    "description": "Create and add button"
+  },
+  "popup_notebookName": {
+    "message": "Nom du carnet",
+    "description": "Notebook name placeholder"
+  },
+  "popup_extractingVideos": {
+    "message": "Extraction des vidéos depuis",
+    "description": "Extracting videos message"
+  },
+  "popup_addingVideos": {
+    "message": "Ajout des vidéos au carnet...",
+    "description": "Adding videos message"
+  },
+  "popup_noVideosFound": {
+    "message": "Aucune vidéo trouvée. Faites défiler vers le bas pour charger plus de vidéos, puis réessayez.",
+    "description": "No videos found message"
+  },
+  "popup_videosAdded": {
+    "message": "vidéos ajoutées !",
+    "description": "Videos added message"
+  },
+  "popup_addedTo": {
+    "message": "Ajouté à",
+    "description": "Added to prefix"
+  },
+  "popup_playlist": {
+    "message": "Playlist",
+    "description": "Playlist label"
+  },
+  "popup_videoFromPlaylist": {
+    "message": "Vidéo de la playlist",
+    "description": "Video from playlist label"
+  },
+  "popup_clickToAddAll": {
+    "message": "Cliquez pour ajouter toutes les vidéos",
+    "description": "Click to add all hint"
+  },
+  "popup_channel": {
+    "message": "Chaîne",
+    "description": "Channel label"
+  },
+  "app_title": {
+    "message": "Add to NotebookLM",
+    "description": "App page title"
+  },
+  "app_description": {
+    "message": "Votre boîte à outils pour Gemini Notebook (NotebookLM)",
+    "description": "App page description"
+  },
+  "bulk_title": {
+    "message": "Import groupé",
+    "description": "Bulk import page title"
+  },
+  "bulk_description": {
+    "message": "Importez plusieurs liens d'un coup dans Gemini Notebook (NotebookLM)",
+    "description": "Bulk import description"
+  },
+  "bulk_linksTab": {
+    "message": "Liens",
+    "description": "Links tab"
+  },
+  "bulk_tabsTab": {
+    "message": "Onglets du navigateur",
+    "description": "Browser tabs tab"
+  },
+  "bulk_settingsTab": {
+    "message": "Paramètres",
+    "description": "Settings tab"
+  },
+  "bulk_selectNotebook": {
+    "message": "Sélectionner un carnet",
+    "description": "Notebook selection title"
+  },
+  "bulk_pasteLinks": {
+    "message": "Coller des liens",
+    "description": "Paste links section title"
+  },
+  "bulk_enterUrls": {
+    "message": "Saisissez les URL (une par ligne) :",
+    "description": "URL input label"
+  },
+  "bulk_importLinks": {
+    "message": "Importer les liens",
+    "description": "Import links button"
+  },
+  "bulk_selectTabs": {
+    "message": "Sélectionner les onglets du navigateur",
+    "description": "Select tabs section title"
+  },
+  "bulk_selectAll": {
+    "message": "Tout sélectionner",
+    "description": "Select all checkbox"
+  },
+  "bulk_importTabs": {
+    "message": "Importer les onglets sélectionnés",
+    "description": "Import tabs button"
+  },
+  "bulk_openNotebook": {
+    "message": "Ouvrir le carnet",
+    "description": "Open notebook link"
+  },
+  "bulk_createNewNotebook": {
+    "message": "Créer un nouveau carnet",
+    "description": "Create new notebook button"
+  },
+  "bulk_loadingTabs": {
+    "message": "Chargement des onglets...",
+    "description": "Loading tabs message"
+  },
+  "bulk_noTabs": {
+    "message": "Aucun onglet trouvé",
+    "description": "No tabs message"
+  },
+  "bulk_failedToLoad": {
+    "message": "Impossible de charger les onglets",
+    "description": "Failed to load tabs message"
+  },
+  "settings_title": {
+    "message": "Paramètres",
+    "description": "Settings title"
+  },
+  "settings_language": {
+    "message": "Langue :",
+    "description": "Language setting label"
+  },
+  "settings_languageHint": {
+    "message": "Choisir la langue de l'interface",
+    "description": "Language setting hint"
+  },
+  "settings_account": {
+    "message": "Compte Google :",
+    "description": "Account setting label"
+  },
+  "settings_accountHint": {
+    "message": "Sélectionnez le compte Google à utiliser pour Gemini Notebook (NotebookLM)",
+    "description": "Account setting hint"
+  },
+  "settings_autoOpen": {
+    "message": "Ouvrir automatiquement le carnet après l'ajout de sources",
+    "description": "Auto-open setting"
+  },
+  "settings_youtube": {
+    "message": "Paramètres YouTube",
+    "description": "YouTube settings title"
+  },
+  "settings_youtubeHint": {
+    "message": "Ouvrez n'importe quelle vidéo, Short, playlist ou chaîne YouTube et cliquez sur l'icône de l'extension pour importer des vidéos — ou importez les commentaires de vidéos et Shorts individuels.",
+    "description": "YouTube settings hint"
+  },
+  "settings_about": {
+    "message": "À propos",
+    "description": "About section title"
+  },
+  "settings_aboutText": {
+    "message": "Extension Chrome pour importer des vidéos YouTube, Shorts, playlists, chaînes, pages web, extraits de texte et commentaires dans Gemini Notebook (NotebookLM). Prend en charge l'export de chats, la copie/suppression de sources, la synchronisation Drive et plusieurs comptes Google.",
+    "description": "About text"
+  },
+  "settings_openNotebookLM": {
+    "message": "Ouvrir Gemini Notebook (NotebookLM)",
+    "description": "Open NotebookLM button"
+  },
+  "settings_accountChanged": {
+    "message": "Compte modifié. Carnets rechargés.",
+    "description": "Account changed message"
+  },
+  "settings_darkMode": {
+    "message": "Mode sombre",
+    "description": "Dark mode toggle label"
+  },
+  "settings_darkModeHint": {
+    "message": "Basculer entre le thème clair et le thème sombre",
+    "description": "Dark mode toggle hint"
+  },
+  "common_sources": {
+    "message": "sources",
+    "description": "Sources label"
+  },
+  "common_links": {
+    "message": "liens",
+    "description": "Links plural"
+  },
+  "common_tabs": {
+    "message": "onglets",
+    "description": "Tabs plural"
+  },
+  "settings_enableBulkDelete": {
+    "message": "Activer le bouton de suppression groupée dans Gemini Notebook (NotebookLM)",
+    "description": "Bulk delete setting label"
+  },
+  "settings_bulkDeleteHint": {
+    "message": "Affiche un bouton de suppression lorsque vous sélectionnez plusieurs sources dans Gemini Notebook (NotebookLM)",
+    "description": "Bulk delete setting hint"
+  },
+  "comments_parseComments": {
+    "message": "Extraire les commentaires",
+    "description": "Parse comments button"
+  },
+  "comments_loadingComments": {
+    "message": "Chargement des commentaires...",
+    "description": "Loading comments progress"
+  },
+  "comments_loadingReplies": {
+    "message": "Chargement des réponses...",
+    "description": "Loading replies progress"
+  },
+  "comments_commentsLoaded": {
+    "message": "commentaires",
+    "description": "Comments label in replies loading phase"
+  },
+  "comments_formatting": {
+    "message": "Mise en forme...",
+    "description": "Formatting comments progress"
+  },
+  "comments_sending": {
+    "message": "Envoi vers Gemini Notebook (NotebookLM)...",
+    "description": "Sending comments to NotebookLM"
+  },
+  "comments_commentsDisabled": {
+    "message": "Les commentaires sont désactivés pour cette vidéo",
+    "description": "Comments disabled error"
+  },
+  "comments_modeLabel": {
+    "message": "Mode d'extraction des commentaires :",
+    "description": "Comments mode label"
+  },
+  "comments_modeTop": {
+    "message": "Meilleurs commentaires (~1000 les plus populaires)",
+    "description": "Top comments mode option"
+  },
+  "comments_modeNewest": {
+    "message": "Tous (plus récents d'abord)",
+    "description": "Newest comments mode option"
+  },
+  "comments_limitLabel": {
+    "message": "Limite de commentaires :",
+    "description": "Comment limit label"
+  },
+  "comments_limitUnlimited": {
+    "message": "Illimité ⚠️",
+    "description": "Unlimited option"
+  },
+  "comments_includeReplies": {
+    "message": "Charger les réponses",
+    "description": "Include replies checkbox"
+  },
+  "comments_includeRepliesHint": {
+    "message": "Récupérer les fils de réponses de chaque commentaire",
+    "description": "Include replies hint"
+  },
+  "comments_cancelParsing": {
+    "message": "Annuler",
+    "description": "Cancel parsing button"
+  },
+  "comments_cancelled": {
+    "message": "Extraction annulée",
+    "description": "Parsing cancelled message"
+  },
+  "comments_networkError": {
+    "message": "Erreur réseau. Vérifiez votre connexion.",
+    "description": "Network error message"
+  },
+  "comments_interrupted": {
+    "message": "L'extraction a été interrompue. Veuillez réessayer.",
+    "description": "Parsing interrupted by service worker restart"
+  },
+  "comments_videoNotFound": {
+    "message": "Vidéo introuvable",
+    "description": "Video not found error"
+  },
+  "comments_notYoutubePage": {
+    "message": "Impossible de détecter l'ID vidéo sur cette page",
+    "description": "Not a YouTube video page"
+  },
+  "comments_commentsParsed": {
+    "message": "commentaires ajoutés à",
+    "description": "Comments parsed and added to notebook"
+  },
+  "comments_invalidRequest": {
+    "message": "Requête invalide",
+    "description": "Invalid request error"
+  },
+  "popup_addAsPdf": {
+    "message": "Ajouter en PDF",
+    "description": "Add as PDF button text"
+  },
+  "popup_capturingPdf": {
+    "message": "Capture de la page en PDF...",
+    "description": "PDF capture loading message"
+  },
+  "popup_pdfSuccess": {
+    "message": "Page ajoutée en PDF !",
+    "description": "PDF added successfully"
+  },
+  "popup_pdfError": {
+    "message": "Impossible de capturer cette page en PDF",
+    "description": "PDF capture error"
+  },
+  "settings_enableSyncDrive": {
+    "message": "Activer le bouton de synchronisation Drive dans Gemini Notebook (NotebookLM)",
+    "description": "Drive sync setting label"
+  },
+  "settings_syncDriveHint": {
+    "message": "Affiche un bouton de synchronisation pour actualiser les sources Google Docs et Sheets dans Gemini Notebook (NotebookLM)",
+    "description": "Drive sync setting hint"
+  },
+  "about_trademark": {
+    "message": "NotebookLM et Gemini sont des marques déposées de Google LLC. Cette extension est un projet indépendant, non affilié à Google.",
+    "description": "Trademark disclaimer"
+  },
+  "onboarding_subtitle": {
+    "message": "Merci pour l'installation ! Voici ce que l'extension peut faire.",
+    "description": "Onboarding page subtitle"
+  },
+  "onboarding_whatItDoes": {
+    "message": "Fonctionnalités",
+    "description": "Onboarding features section title"
+  },
+  "onboarding_feature1": {
+    "message": "Ajoutez n'importe quelle page, vidéo YouTube ou Short dans Gemini Notebook (NotebookLM) en un clic.",
+    "description": "Onboarding feature: one-click add"
+  },
+  "onboarding_feature2": {
+    "message": "Import groupé de liens, d'onglets du navigateur, de playlists et de chaînes entières.",
+    "description": "Onboarding feature: bulk import"
+  },
+  "onboarding_feature3": {
+    "message": "Importez les commentaires YouTube et Shorts, exportez vos chats en Markdown/PDF ou enregistrez des réponses comme sources.",
+    "description": "Onboarding feature: comments import and chat export"
+  },
+  "onboarding_feature4": {
+    "message": "Copiez des sources entre carnets, supprimez en masse les sources sélectionnées et synchronisez Google Drive.",
+    "description": "Onboarding feature: bulk copy, delete and Drive sync"
+  },
+  "onboarding_quickStartTitle": {
+    "message": "Démarrage rapide",
+    "description": "Onboarding quick start section title"
+  },
+  "onboarding_quickStart": {
+    "message": "Épinglez l'extension dans la barre d'outils, ouvrez n'importe quelle page et cliquez sur l'icône.",
+    "description": "Onboarding quick start instructions"
+  },
+  "onboarding_channelsTitle": {
+    "message": "Chaînes de l'auteur",
+    "description": "Onboarding author channels section title"
+  },
+  "onboarding_telegram": {
+    "message": "Chaîne de l'auteur",
+    "description": "Onboarding Telegram button label"
+  },
+  "onboarding_youtube": {
+    "message": "Chaîne YouTube",
+    "description": "Onboarding YouTube button label"
+  },
+  "onboarding_github": {
+    "message": "Code source sur GitHub",
+    "description": "Onboarding GitHub link label"
+  },
+  "onboarding_website": {
+    "message": "Site web de l'auteur",
+    "description": "Onboarding website link label"
+  },
+  "about_website": {
+    "message": "Site web",
+    "description": "Link to the author's website"
+  },
+  "popup_grabLinks": {
+    "message": "Collecter tous les liens de la page",
+    "description": "Grab all links button text"
+  },
+  "popup_pageNotSupported": {
+    "message": "Cette page n'est pas prise en charge",
+    "description": "Error shown when the active page is not an http(s) page"
+  },
+  "popup_noLinksFound": {
+    "message": "Aucun lien trouvé sur cette page",
+    "description": "Message shown when the page has no links to grab"
+  },
+  "popup_permissionDenied": {
+    "message": "L'autorisation pour ce domaine YouTube est requise pour extraire les commentaires.",
+    "description": "Error shown when user denies optional YouTube host permission"
+  },
+  "bulk_loadFromRss": {
+    "message": "Charger depuis RSS",
+    "description": "Load feed button text"
+  },
+  "bulk_rssUrlPlaceholder": {
+    "message": "URL du flux RSS",
+    "description": "Feed URL input placeholder"
+  },
+  "bulk_rssInvalidUrl": {
+    "message": "Saisissez une URL commençant par http:// ou https://",
+    "description": "Error shown when the feed URL is not a valid http(s) URL"
+  },
+  "bulk_rssLoadError": {
+    "message": "Impossible de charger le flux",
+    "description": "Error shown when the feed request fails"
+  },
+  "bulk_rssNoLinks": {
+    "message": "Aucun lien trouvé dans le flux",
+    "description": "Error shown when the feed has no usable links"
+  },
+  "bulk_rssLinksAdded": {
+    "message": "Liens ajoutés : $COUNT$",
+    "description": "Success message after adding feed links",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "review_prompt": {
+    "message": "Vous appréciez l'extension ? Un avis aide d'autres utilisateurs à la découvrir.",
+    "description": "Request for a Chrome Web Store review after several successful imports"
+  },
+  "review_rate": {
+    "message": "Noter ★",
+    "description": "Button that opens the Chrome Web Store review page"
+  },
+  "review_later": {
+    "message": "Pas maintenant",
+    "description": "Button that dismisses the review request"
+  },
+  "popup_searchNotebooks": {
+    "message": "Rechercher des carnets...",
+    "description": "Notebook search input placeholder"
+  },
+  "popup_noMatchingNotebooks": {
+    "message": "Aucun carnet correspondant",
+    "description": "Shown when notebook search yields no results"
+  },
+  "contextMenu_sendPage": {
+    "message": "📔 Envoyer vers Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for page or link"
+  },
+  "contextMenu_snipeSelection": {
+    "message": "✂️ Enregistrer la sélection dans Gemini Notebook (NotebookLM)",
+    "description": "Context menu item for Highlight & Snipe text selection"
+  },
+  "about_support": {
+    "message": "Soutenir le projet (facultatif)",
+    "description": "Voluntary support link in Settings About"
+  },
+  "about_supportAlt": {
+    "message": "USDT / YooMoney",
+    "description": "Secondary voluntary support methods link label"
+  },
+  "onboarding_support": {
+    "message": "Soutenir le projet (facultatif)",
+    "description": "Voluntary support link in onboarding"
+  },
+  "onboarding_featureSnipe": {
+    "message": "Highlight & Snipe : sélectionnez du texte sur n'importe quelle page et envoyez-le directement comme source via le menu contextuel.",
+    "description": "Onboarding feature: Highlight & Snipe"
+  },
+  "snipe_pendingTitle": {
+    "message": "Extrait de texte prêt à importer",
+    "description": "Title for pending Highlight & Snipe card in app"
+  },
+  "snipe_importBtn": {
+    "message": "Enregistrer l'extrait dans le carnet sélectionné",
+    "description": "Button to import pending text snippet"
+  },
+  "export_previewTitle": {
+    "message": "Aperçu de l'export du chat",
+    "description": "Export preview toolbar heading"
+  },
+  "export_printPdf": {
+    "message": "Imprimer / Enregistrer en PDF",
+    "description": "Print to PDF button in export preview"
+  },
+  "export_downloadMd": {
+    "message": "Télécharger .md",
+    "description": "Download Markdown button in export preview"
+  },
+  "export_copyMd": {
+    "message": "Copier le Markdown",
+    "description": "Copy Markdown button in export preview"
+  },
+  "export_copied": {
+    "message": "Copié !",
+    "description": "Confirmation after copying Markdown"
+  },
+  "export_notFound": {
+    "message": "Session d'export introuvable ou expirée.",
+    "description": "Message when export session ID is missing"
+  },
+  "export_emptyChat": {
+    "message": "Aucun message de chat à exporter.",
+    "description": "Message when chat has no turns"
+  },
+  "mcp_tab": {
+    "message": "Agents IA / MCP",
+    "description": "MCP bridge settings tab label"
+  },
+  "mcp_title": {
+    "message": "Pont MCP local pour agents IA",
+    "description": "MCP bridge panel heading"
+  },
+  "mcp_statusDisabled": {
+    "message": "Pont désactivé",
+    "description": "MCP status when bridge toggle is off"
+  },
+  "mcp_statusWaiting": {
+    "message": "En attente d'un agent IA de bureau sur 127.0.0.1...",
+    "description": "MCP status when enabled and waiting for local hub"
+  },
+  "mcp_statusConnecting": {
+    "message": "Connexion au serveur MCP local...",
+    "description": "MCP status while opening loopback socket"
+  },
+  "mcp_statusConnected": {
+    "message": "Connecté au pont MCP local",
+    "description": "MCP status when connected to local hub"
+  },
+  "mcp_statusSuperseded": {
+    "message": "Connecté dans un autre profil Chrome — cliquez sur Reconnecter pour reprendre la main",
+    "description": "MCP status when superseded by another Chrome profile"
+  },
+  "mcp_sessionsCount": {
+    "message": "Sessions d'agents actives : $COUNT$",
+    "description": "Number of authenticated AI agent sessions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "mcp_reconnect": {
+    "message": "Reconnecter",
+    "description": "Button to reconnect MCP bridge immediately"
+  },
+  "mcp_enableBridge": {
+    "message": "Activer le pont MCP local",
+    "description": "Master opt-in toggle for MCP bridge"
+  },
+  "mcp_dataFlowNotice": {
+    "message": "Fonctionne strictement en local sur 127.0.0.1. Les données de vos carnets sont partagées uniquement avec l'agent IA de bureau que vous connectez — jamais avec le développeur de l'extension. Remarque : l'agent connecté peut transmettre les résultats des outils à son fournisseur d'IA selon la politique de confidentialité de cet agent et de ce fournisseur.",
+    "description": "Privacy and data-flow notice for MCP bridge"
+  },
+  "mcp_allowDelete": {
+    "message": "Autoriser l'agent à supprimer des sources",
+    "description": "Separate opt-in toggle allowing MCP delete_sources tool"
+  },
+  "mcp_allowDeleteWarning": {
+    "message": "Désactivé par défaut par sécurité. Activez-le uniquement lorsque vous autorisez explicitement un agent IA connecté à supprimer des sources de vos carnets.",
+    "description": "Warning hint under allow delete toggle"
+  },
+  "mcp_allowTabPdf": {
+    "message": "Autoriser l'agent à capturer l'onglet actif en PDF",
+    "description": "Separate opt-in toggle allowing MCP add_tab_pdf tool"
+  },
+  "mcp_allowTabPdfWarning": {
+    "message": "Désactivé par défaut par sécurité. Activez-le uniquement lorsque vous autorisez explicitement un agent IA connecté à capturer votre onglet http(s) actif en PDF (Chrome affiche une bannière de débogage pendant la capture).",
+    "description": "Warning hint under allow active tab PDF toggle"
+  },
+  "mcp_tokenLabel": {
+    "message": "Jeton du pont (secret HMAC-SHA384 384 bits) :",
+    "description": "Secret bridge token label"
+  },
+  "mcp_showToken": {
+    "message": "Afficher",
+    "description": "Reveal secret token button"
+  },
+  "mcp_hideToken": {
+    "message": "Masquer",
+    "description": "Mask secret token button"
+  },
+  "mcp_copyToken": {
+    "message": "Copier le jeton",
+    "description": "Copy bridge token button"
+  },
+  "mcp_rotateToken": {
+    "message": "Renouveler le jeton",
+    "description": "Generate new bridge token and revoke old sessions"
+  },
+  "mcp_tokenCopied": {
+    "message": "Jeton du pont copié !",
+    "description": "Status message after copying token"
+  },
+  "mcp_tokenRotated": {
+    "message": "Jeton renouvelé. Les sessions d'agents précédentes ont été déconnectées.",
+    "description": "Status message after rotating token"
+  },
+  "mcp_portLabel": {
+    "message": "Port local (127.0.0.1) :",
+    "description": "Local loopback port label"
+  },
+  "mcp_savePort": {
+    "message": "Enregistrer le port",
+    "description": "Save custom port button"
+  },
+  "mcp_portSaved": {
+    "message": "Port mis à jour !",
+    "description": "Status message after saving port"
+  },
+  "mcp_promptTitle": {
+    "message": "Prompt de configuration rapide pour tout agent IA",
+    "description": "Card title for copyable agent prompt"
+  },
+  "mcp_promptDesc": {
+    "message": "Fonctionne avec TOUT client MCP de bureau — Claude Code, Codex, Antigravity, Cursor, VS Code, Windsurf, Cline, Cherry Studio, clients Qwen / DeepSeek, etc. Collez cette instruction de 3 lignes dans votre agent (ou choisissez la version sans jeton pour coller le secret localement).",
+    "description": "Description for agent prompt card"
+  },
+  "mcp_copyPrompt": {
+    "message": "Copier le prompt pour l'agent",
+    "description": "Copy agent setup prompt including token"
+  },
+  "mcp_copyPromptSafe": {
+    "message": "Copier sans le jeton",
+    "description": "Copy agent setup prompt with placeholder instead of token"
+  },
+  "mcp_copyConfig": {
+    "message": "Copier la config JSON",
+    "description": "Copy standard mcpServers JSON config"
+  },
+  "mcp_promptCopied": {
+    "message": "Prompt de configuration copié !",
+    "description": "Toast after copying agent prompt"
+  },
+  "mcp_configCopied": {
+    "message": "Configuration JSON copiée !",
+    "description": "Toast after copying JSON config"
+  },
+  "mcp_claudeTitle": {
+    "message": "Claude Desktop (paquet .mcpb)",
+    "description": "Card title for Claude Desktop .mcpb bundle"
+  },
+  "mcp_claudeDesc": {
+    "message": "Téléchargez le paquet .mcpb, double-cliquez pour l'installer dans Claude Desktop et collez votre jeton copié dans Bridge Token.",
+    "description": "Instructions for installing .mcpb in Claude Desktop"
+  },
+  "mcp_downloadMcpb": {
+    "message": "Télécharger .mcpb pour Claude Desktop",
+    "description": "Download link button for .mcpb"
+  },
+  "mcp_ideTitle": {
+    "message": "Installation en 1 clic : Cursor & VS Code",
+    "description": "Card title for Cursor and VS Code deeplinks"
+  },
+  "mcp_ideDesc": {
+    "message": "Nécessite Node.js 18+. La commande de lancement s'adapte automatiquement à votre système d'exploitation.",
+    "description": "Description for IDE 1-click deeplinks"
+  },
+  "mcp_installCursor": {
+    "message": "Installer dans Cursor",
+    "description": "Cursor 1-click install deeplink"
+  },
+  "mcp_installVscode": {
+    "message": "Installer dans VS Code",
+    "description": "VS Code 1-click install deeplink"
+  },
+  "mcp_cliTitle": {
+    "message": "Tout client MCP / CLI (Codex, Antigravity, Windsurf, Cherry Studio, Qwen…)",
+    "description": "Card title for CLI npx command"
+  },
+  "mcp_cliDesc": {
+    "message": "Serveur MCP stdio standard via npx (zéro dépendance, Node.js 18+). Compatible avec tout agent IA de bureau prenant en charge MCP — plusieurs agents partagent automatiquement un même port local.",
+    "description": "Description for npx CLI command"
+  },
+  "mcp_copyCli": {
+    "message": "Copier la commande",
+    "description": "Copy npx command button"
+  },
+  "mcp_cliCopied": {
+    "message": "Commande copiée !",
+    "description": "Toast after copying CLI command"
+  },
+  "mcp_windowsNodeHint": {
+    "message": "Windows sans Node.js ? Installez-le une fois dans PowerShell : winget install OpenJS.NodeJS.LTS",
+    "description": "Windows hint for installing Node.js LTS via winget"
+  }
+}

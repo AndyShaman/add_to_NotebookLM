@@ -1,0 +1,766 @@
+{
+  "extName": {
+    "message": "Add to NotebookLM · Gemini Notebook",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "WebページやYouTube/ShortsをGemini Notebook (NotebookLM)へ一括保存。チャットのMD/PDF出力、ソース複製、ローカルMCP連携対応。",
+    "description": "Extension description"
+  },
+  "popup_currentPage": {
+    "message": "現在のページ:",
+    "description": "Current page label"
+  },
+  "popup_selectNotebook": {
+    "message": "追加先のノートブック:",
+    "description": "Notebook selection label"
+  },
+  "popup_addToNotebook": {
+    "message": "ノートブックに追加",
+    "description": "Add button text"
+  },
+  "popup_addVideo": {
+    "message": "動画をノートブックに追加",
+    "description": "Add video button text"
+  },
+  "popup_addPlaylist": {
+    "message": "再生リストをノートブックに追加",
+    "description": "Add playlist button text"
+  },
+  "popup_addAllPlaylist": {
+    "message": "再生リストの全動画を追加",
+    "description": "Add all playlist videos button text"
+  },
+  "popup_addChannelVideos": {
+    "message": "チャンネルの動画をノートブックに追加",
+    "description": "Add channel videos button text"
+  },
+  "popup_createNotebook": {
+    "message": "新しいノートブックを作成",
+    "description": "Create notebook button"
+  },
+  "popup_bulkImport": {
+    "message": "一括インポート",
+    "description": "Bulk import button"
+  },
+  "popup_fromTabs": {
+    "message": "タブから追加",
+    "description": "Import from tabs button"
+  },
+  "popup_loading": {
+    "message": "読み込み中...",
+    "description": "Loading state"
+  },
+  "popup_loadingNotebooks": {
+    "message": "ノートブックを読み込み中...",
+    "description": "Loading notebooks"
+  },
+  "popup_success": {
+    "message": "追加しました！",
+    "description": "Success message"
+  },
+  "popup_error": {
+    "message": "追加できませんでした。もう一度お試しください。",
+    "description": "Error message"
+  },
+  "popup_createdAddFailed": {
+    "message": "ノートブックは作成されましたが、ページの追加に失敗しました",
+    "description": "Partial result: notebook created but source not added"
+  },
+  "popup_loginRequired": {
+    "message": "先に Gemini Notebook (NotebookLM) にログインしてください",
+    "description": "Login required message"
+  },
+  "popup_noNotebooks": {
+    "message": "ノートブックが見つかりません",
+    "description": "No notebooks message"
+  },
+  "popup_tools": {
+    "message": "ツール:",
+    "description": "Tools section label"
+  },
+  "popup_openNotebook": {
+    "message": "ノートブックを開く",
+    "description": "Open notebook button"
+  },
+  "popup_cancel": {
+    "message": "キャンセル",
+    "description": "Cancel button"
+  },
+  "popup_createAndAdd": {
+    "message": "作成して追加",
+    "description": "Create and add button"
+  },
+  "popup_notebookName": {
+    "message": "ノートブック名",
+    "description": "Notebook name placeholder"
+  },
+  "popup_extractingVideos": {
+    "message": "動画を抽出中:",
+    "description": "Extracting videos message"
+  },
+  "popup_addingVideos": {
+    "message": "ノートブックに動画を追加中...",
+    "description": "Adding videos message"
+  },
+  "popup_noVideosFound": {
+    "message": "動画が見つかりません。下にスクロールして動画を読み込んでから再試行してください。",
+    "description": "No videos found message"
+  },
+  "popup_videosAdded": {
+    "message": "件の動画を追加しました！",
+    "description": "Videos added message"
+  },
+  "popup_addedTo": {
+    "message": "追加先:",
+    "description": "Added to prefix"
+  },
+  "popup_playlist": {
+    "message": "再生リスト",
+    "description": "Playlist label"
+  },
+  "popup_videoFromPlaylist": {
+    "message": "再生リスト内の動画",
+    "description": "Video from playlist label"
+  },
+  "popup_clickToAddAll": {
+    "message": "クリックして全動画を追加",
+    "description": "Click to add all hint"
+  },
+  "popup_channel": {
+    "message": "チャンネル",
+    "description": "Channel label"
+  },
+  "app_title": {
+    "message": "Add to NotebookLM",
+    "description": "App page title"
+  },
+  "app_description": {
+    "message": "Gemini Notebook (NotebookLM) を快適に使うためのツールキット",
+    "description": "App page description"
+  },
+  "bulk_title": {
+    "message": "一括インポート",
+    "description": "Bulk import page title"
+  },
+  "bulk_description": {
+    "message": "複数のリンクを Gemini Notebook (NotebookLM) へまとめてインポート",
+    "description": "Bulk import description"
+  },
+  "bulk_linksTab": {
+    "message": "リンク",
+    "description": "Links tab"
+  },
+  "bulk_tabsTab": {
+    "message": "ブラウザタブ",
+    "description": "Browser tabs tab"
+  },
+  "bulk_settingsTab": {
+    "message": "設定",
+    "description": "Settings tab"
+  },
+  "bulk_selectNotebook": {
+    "message": "ノートブックを選択",
+    "description": "Notebook selection title"
+  },
+  "bulk_pasteLinks": {
+    "message": "リンクを貼り付け",
+    "description": "Paste links section title"
+  },
+  "bulk_enterUrls": {
+    "message": "URL を入力（1行につき1件）:",
+    "description": "URL input label"
+  },
+  "bulk_importLinks": {
+    "message": "リンクをインポート",
+    "description": "Import links button"
+  },
+  "bulk_selectTabs": {
+    "message": "ブラウザタブを選択",
+    "description": "Select tabs section title"
+  },
+  "bulk_selectAll": {
+    "message": "すべて選択",
+    "description": "Select all checkbox"
+  },
+  "bulk_importTabs": {
+    "message": "選択したタブをインポート",
+    "description": "Import tabs button"
+  },
+  "bulk_openNotebook": {
+    "message": "ノートブックを開く",
+    "description": "Open notebook link"
+  },
+  "bulk_createNewNotebook": {
+    "message": "新しいノートブックを作成",
+    "description": "Create new notebook button"
+  },
+  "bulk_loadingTabs": {
+    "message": "タブを読み込み中...",
+    "description": "Loading tabs message"
+  },
+  "bulk_noTabs": {
+    "message": "タブが見つかりません",
+    "description": "No tabs message"
+  },
+  "bulk_failedToLoad": {
+    "message": "タブの読み込みに失敗しました",
+    "description": "Failed to load tabs message"
+  },
+  "settings_title": {
+    "message": "設定",
+    "description": "Settings title"
+  },
+  "settings_language": {
+    "message": "言語:",
+    "description": "Language setting label"
+  },
+  "settings_languageHint": {
+    "message": "インターフェースの表示言語を選択",
+    "description": "Language setting hint"
+  },
+  "settings_account": {
+    "message": "Google アカウント:",
+    "description": "Account setting label"
+  },
+  "settings_accountHint": {
+    "message": "Gemini Notebook (NotebookLM) で使用する Google アカウントを選択",
+    "description": "Account setting hint"
+  },
+  "settings_autoOpen": {
+    "message": "ソース追加後にノートブックを自動で開く",
+    "description": "Auto-open setting"
+  },
+  "settings_youtube": {
+    "message": "YouTube 設定",
+    "description": "YouTube settings title"
+  },
+  "settings_youtubeHint": {
+    "message": "YouTube の動画、Shorts、再生リスト、またはチャンネルを開き、拡張機能アイコンをクリックして動画をインポートできます。個別の動画や Shorts ではコメントの取得も可能です。",
+    "description": "YouTube settings hint"
+  },
+  "settings_about": {
+    "message": "この拡張機能について",
+    "description": "About section title"
+  },
+  "settings_aboutText": {
+    "message": "YouTube 動画・Shorts・再生リスト・チャンネル・Webページ・テキスト抜粋・コメントを Gemini Notebook (NotebookLM) へインポートできる Chrome 拡張機能です。チャット出力、ソース複製/削除、Drive 同期、複数 Google アカウントに対応しています。",
+    "description": "About text"
+  },
+  "settings_openNotebookLM": {
+    "message": "Gemini Notebook (NotebookLM) を開く",
+    "description": "Open NotebookLM button"
+  },
+  "settings_accountChanged": {
+    "message": "アカウントを切り替えました。ノートブックを再読み込みしました。",
+    "description": "Account changed message"
+  },
+  "settings_darkMode": {
+    "message": "ダークモード",
+    "description": "Dark mode toggle label"
+  },
+  "settings_darkModeHint": {
+    "message": "ライトテーマとダークテーマを切り替え",
+    "description": "Dark mode toggle hint"
+  },
+  "common_sources": {
+    "message": "件のソース",
+    "description": "Sources label"
+  },
+  "common_links": {
+    "message": "件のリンク",
+    "description": "Links plural"
+  },
+  "common_tabs": {
+    "message": "件のタブ",
+    "description": "Tabs plural"
+  },
+  "settings_enableBulkDelete": {
+    "message": "Gemini Notebook (NotebookLM) で一括削除ボタンを有効にする",
+    "description": "Bulk delete setting label"
+  },
+  "settings_bulkDeleteHint": {
+    "message": "Gemini Notebook (NotebookLM) で複数のソースを選択した際に削除ボタンを表示します",
+    "description": "Bulk delete setting hint"
+  },
+  "comments_parseComments": {
+    "message": "コメントを取得",
+    "description": "Parse comments button"
+  },
+  "comments_loadingComments": {
+    "message": "コメントを読み込み中...",
+    "description": "Loading comments progress"
+  },
+  "comments_loadingReplies": {
+    "message": "返信を読み込み中...",
+    "description": "Loading replies progress"
+  },
+  "comments_commentsLoaded": {
+    "message": "件のコメント",
+    "description": "Comments label in replies loading phase"
+  },
+  "comments_formatting": {
+    "message": "整形中...",
+    "description": "Formatting comments progress"
+  },
+  "comments_sending": {
+    "message": "Gemini Notebook (NotebookLM) に送信中...",
+    "description": "Sending comments to NotebookLM"
+  },
+  "comments_commentsDisabled": {
+    "message": "この動画ではコメントが無効になっています",
+    "description": "Comments disabled error"
+  },
+  "comments_modeLabel": {
+    "message": "コメント取得モード:",
+    "description": "Comments mode label"
+  },
+  "comments_modeTop": {
+    "message": "人気コメント（上位約1000件）",
+    "description": "Top comments mode option"
+  },
+  "comments_modeNewest": {
+    "message": "すべて（新しい順）",
+    "description": "Newest comments mode option"
+  },
+  "comments_limitLabel": {
+    "message": "コメント数の上限:",
+    "description": "Comment limit label"
+  },
+  "comments_limitUnlimited": {
+    "message": "無制限 ⚠️",
+    "description": "Unlimited option"
+  },
+  "comments_includeReplies": {
+    "message": "返信も読み込む",
+    "description": "Include replies checkbox"
+  },
+  "comments_includeRepliesHint": {
+    "message": "各コメントへの返信スレッドも取得します",
+    "description": "Include replies hint"
+  },
+  "comments_cancelParsing": {
+    "message": "キャンセル",
+    "description": "Cancel parsing button"
+  },
+  "comments_cancelled": {
+    "message": "取得をキャンセルしました",
+    "description": "Parsing cancelled message"
+  },
+  "comments_networkError": {
+    "message": "ネットワークエラーです。接続を確認してください。",
+    "description": "Network error message"
+  },
+  "comments_interrupted": {
+    "message": "取得が中断されました。もう一度お試しください。",
+    "description": "Parsing interrupted by service worker restart"
+  },
+  "comments_videoNotFound": {
+    "message": "動画が見つかりません",
+    "description": "Video not found error"
+  },
+  "comments_notYoutubePage": {
+    "message": "このページから動画 ID を検出できません",
+    "description": "Not a YouTube video page"
+  },
+  "comments_commentsParsed": {
+    "message": "件のコメントを追加先:",
+    "description": "Comments parsed and added to notebook"
+  },
+  "comments_invalidRequest": {
+    "message": "無効なリクエストです",
+    "description": "Invalid request error"
+  },
+  "popup_addAsPdf": {
+    "message": "PDF として追加",
+    "description": "Add as PDF button text"
+  },
+  "popup_capturingPdf": {
+    "message": "ページを PDF に変換中...",
+    "description": "PDF capture loading message"
+  },
+  "popup_pdfSuccess": {
+    "message": "ページを PDF として追加しました！",
+    "description": "PDF added successfully"
+  },
+  "popup_pdfError": {
+    "message": "このページは PDF として取得できません",
+    "description": "PDF capture error"
+  },
+  "settings_enableSyncDrive": {
+    "message": "Gemini Notebook (NotebookLM) で Drive 同期ボタンを有効にする",
+    "description": "Drive sync setting label"
+  },
+  "settings_syncDriveHint": {
+    "message": "Gemini Notebook (NotebookLM) 内の Google ドキュメント・スプレッドシートを更新する同期ボタンを表示します",
+    "description": "Drive sync setting hint"
+  },
+  "about_trademark": {
+    "message": "NotebookLM および Gemini は Google LLC の商標です。この拡張機能は独立したプロジェクトであり、Google とは提携していません。",
+    "description": "Trademark disclaimer"
+  },
+  "onboarding_subtitle": {
+    "message": "インストールありがとうございます！この拡張機能でできることをご紹介します。",
+    "description": "Onboarding page subtitle"
+  },
+  "onboarding_whatItDoes": {
+    "message": "主な機能",
+    "description": "Onboarding features section title"
+  },
+  "onboarding_feature1": {
+    "message": "Webページ、YouTube 動画、Shorts をワンクリックで Gemini Notebook (NotebookLM) に追加。",
+    "description": "Onboarding feature: one-click add"
+  },
+  "onboarding_feature2": {
+    "message": "リンク、ブラウザタブ、再生リスト、チャンネル全体を一括インポート。",
+    "description": "Onboarding feature: bulk import"
+  },
+  "onboarding_feature3": {
+    "message": "YouTube・Shorts のコメント取得、チャットの Markdown/PDF 出力、回答のソース保存。",
+    "description": "Onboarding feature: comments import and chat export"
+  },
+  "onboarding_feature4": {
+    "message": "ノートブック間でのソース複製、選択ソースの一括削除、Google ドライブ同期。",
+    "description": "Onboarding feature: bulk copy, delete and Drive sync"
+  },
+  "onboarding_quickStartTitle": {
+    "message": "クイックスタート",
+    "description": "Onboarding quick start section title"
+  },
+  "onboarding_quickStart": {
+    "message": "ツールバーに拡張機能を固定し、任意のページを開いてアイコンをクリックしてください。",
+    "description": "Onboarding quick start instructions"
+  },
+  "onboarding_channelsTitle": {
+    "message": "作者のチャンネル",
+    "description": "Onboarding author channels section title"
+  },
+  "onboarding_telegram": {
+    "message": "作者のチャンネル",
+    "description": "Onboarding Telegram button label"
+  },
+  "onboarding_youtube": {
+    "message": "YouTube チャンネル",
+    "description": "Onboarding YouTube button label"
+  },
+  "onboarding_github": {
+    "message": "GitHub のソースコード",
+    "description": "Onboarding GitHub link label"
+  },
+  "onboarding_website": {
+    "message": "作者の Web サイト",
+    "description": "Onboarding website link label"
+  },
+  "about_website": {
+    "message": "Web サイト",
+    "description": "Link to the author's website"
+  },
+  "popup_grabLinks": {
+    "message": "ページ内の全リンクを収集",
+    "description": "Grab all links button text"
+  },
+  "popup_pageNotSupported": {
+    "message": "このページには対応していません",
+    "description": "Error shown when the active page is not an http(s) page"
+  },
+  "popup_noLinksFound": {
+    "message": "このページにリンクが見つかりません",
+    "description": "Message shown when the page has no links to grab"
+  },
+  "popup_permissionDenied": {
+    "message": "コメントを取得するには、この YouTube ドメインへのアクセス許可が必要です。",
+    "description": "Error shown when user denies optional YouTube host permission"
+  },
+  "bulk_loadFromRss": {
+    "message": "RSS から読み込む",
+    "description": "Load feed button text"
+  },
+  "bulk_rssUrlPlaceholder": {
+    "message": "RSS フィードの URL",
+    "description": "Feed URL input placeholder"
+  },
+  "bulk_rssInvalidUrl": {
+    "message": "http:// または https:// で始まる URL を入力してください",
+    "description": "Error shown when the feed URL is not a valid http(s) URL"
+  },
+  "bulk_rssLoadError": {
+    "message": "フィードを読み込めませんでした",
+    "description": "Error shown when the feed request fails"
+  },
+  "bulk_rssNoLinks": {
+    "message": "フィード内にリンクが見つかりません",
+    "description": "Error shown when the feed has no usable links"
+  },
+  "bulk_rssLinksAdded": {
+    "message": "追加したリンク数: $COUNT$",
+    "description": "Success message after adding feed links",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "12"
+      }
+    }
+  },
+  "review_prompt": {
+    "message": "この拡張機能はお役に立っていますか？レビューが他のユーザーの発見につながります。",
+    "description": "Request for a Chrome Web Store review after several successful imports"
+  },
+  "review_rate": {
+    "message": "評価する ★",
+    "description": "Button that opens the Chrome Web Store review page"
+  },
+  "review_later": {
+    "message": "今はしない",
+    "description": "Button that dismisses the review request"
+  },
+  "popup_searchNotebooks": {
+    "message": "ノートブックを検索...",
+    "description": "Notebook search input placeholder"
+  },
+  "popup_noMatchingNotebooks": {
+    "message": "一致するノートブックがありません",
+    "description": "Shown when notebook search yields no results"
+  },
+  "contextMenu_sendPage": {
+    "message": "📔 Gemini Notebook (NotebookLM) に送信",
+    "description": "Context menu item for page or link"
+  },
+  "contextMenu_snipeSelection": {
+    "message": "✂️ 選択テキストを Gemini Notebook (NotebookLM) に保存",
+    "description": "Context menu item for Highlight & Snipe text selection"
+  },
+  "about_support": {
+    "message": "プロジェクトを支援（任意）",
+    "description": "Voluntary support link in Settings About"
+  },
+  "about_supportAlt": {
+    "message": "USDT / YooMoney",
+    "description": "Secondary voluntary support methods link label"
+  },
+  "onboarding_support": {
+    "message": "プロジェクトを支援（任意）",
+    "description": "Voluntary support link in onboarding"
+  },
+  "onboarding_featureSnipe": {
+    "message": "Highlight & Snipe: ページ上のテキストを選択し、右クリックメニューから直接ソースとして保存。",
+    "description": "Onboarding feature: Highlight & Snipe"
+  },
+  "snipe_pendingTitle": {
+    "message": "選択テキストをインポートできます",
+    "description": "Title for pending Highlight & Snipe card in app"
+  },
+  "snipe_importBtn": {
+    "message": "選択中のノートブックに保存",
+    "description": "Button to import pending text snippet"
+  },
+  "export_previewTitle": {
+    "message": "チャット出力プレビュー",
+    "description": "Export preview toolbar heading"
+  },
+  "export_printPdf": {
+    "message": "印刷 / PDF として保存",
+    "description": "Print to PDF button in export preview"
+  },
+  "export_downloadMd": {
+    "message": ".md をダウンロード",
+    "description": "Download Markdown button in export preview"
+  },
+  "export_copyMd": {
+    "message": "Markdown をコピー",
+    "description": "Copy Markdown button in export preview"
+  },
+  "export_copied": {
+    "message": "コピーしました！",
+    "description": "Confirmation after copying Markdown"
+  },
+  "export_notFound": {
+    "message": "エクスポートデータが見つからないか、期限切れです。",
+    "description": "Message when export session ID is missing"
+  },
+  "export_emptyChat": {
+    "message": "エクスポートするチャットメッセージがありません。",
+    "description": "Message when chat has no turns"
+  },
+  "mcp_tab": {
+    "message": "AI エージェント / MCP",
+    "description": "MCP bridge settings tab label"
+  },
+  "mcp_title": {
+    "message": "AI エージェント向けローカル MCP ブリッジ",
+    "description": "MCP bridge panel heading"
+  },
+  "mcp_statusDisabled": {
+    "message": "ブリッジ無効",
+    "description": "MCP status when bridge toggle is off"
+  },
+  "mcp_statusWaiting": {
+    "message": "127.0.0.1 でデスクトップ AI エージェントを待機中...",
+    "description": "MCP status when enabled and waiting for local hub"
+  },
+  "mcp_statusConnecting": {
+    "message": "ローカル MCP サーバーに接続中...",
+    "description": "MCP status while opening loopback socket"
+  },
+  "mcp_statusConnected": {
+    "message": "ローカル MCP ブリッジに接続済み",
+    "description": "MCP status when connected to local hub"
+  },
+  "mcp_statusSuperseded": {
+    "message": "別の Chrome プロファイルが接続中です — 引き継ぐには「再接続」をクリックしてください",
+    "description": "MCP status when superseded by another Chrome profile"
+  },
+  "mcp_sessionsCount": {
+    "message": "接続中のエージェントセッション: $COUNT$",
+    "description": "Number of authenticated AI agent sessions",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "mcp_reconnect": {
+    "message": "再接続",
+    "description": "Button to reconnect MCP bridge immediately"
+  },
+  "mcp_enableBridge": {
+    "message": "ローカル MCP ブリッジを有効にする",
+    "description": "Master opt-in toggle for MCP bridge"
+  },
+  "mcp_dataFlowNotice": {
+    "message": "127.0.0.1 上で完全にローカル動作します。ノートブックのデータは接続したデスクトップ AI エージェントにのみ渡され、拡張機能の開発者には一切送信されません。なお、接続先エージェントがその AI プロバイダーへツール結果を送信する場合は、各エージェントおよびプロバイダーのプライバシーポリシーが適用されます。",
+    "description": "Privacy and data-flow notice for MCP bridge"
+  },
+  "mcp_allowDelete": {
+    "message": "エージェントによるソース削除を許可",
+    "description": "Separate opt-in toggle allowing MCP delete_sources tool"
+  },
+  "mcp_allowDeleteWarning": {
+    "message": "安全のためデフォルトでオフです。接続した AI エージェントにノートブックのソース削除を明示的に許可する場合のみオンにしてください。",
+    "description": "Warning hint under allow delete toggle"
+  },
+  "mcp_allowTabPdf": {
+    "message": "エージェントによるアクティブタブの PDF 取得を許可",
+    "description": "Separate opt-in toggle allowing MCP add_tab_pdf tool"
+  },
+  "mcp_allowTabPdfWarning": {
+    "message": "安全のためデフォルトでオフです。接続した AI エージェントが現在フォーカス中の http(s) タブを PDF として取得することを明示的に許可する場合のみオンにしてください（取得中は Chrome のデバッガーバーが表示されます）。",
+    "description": "Warning hint under allow active tab PDF toggle"
+  },
+  "mcp_tokenLabel": {
+    "message": "ブリッジトークン（384-bit HMAC-SHA384 シークレット）:",
+    "description": "Secret bridge token label"
+  },
+  "mcp_showToken": {
+    "message": "表示",
+    "description": "Reveal secret token button"
+  },
+  "mcp_hideToken": {
+    "message": "非表示",
+    "description": "Mask secret token button"
+  },
+  "mcp_copyToken": {
+    "message": "トークンをコピー",
+    "description": "Copy bridge token button"
+  },
+  "mcp_rotateToken": {
+    "message": "トークンを再生成",
+    "description": "Generate new bridge token and revoke old sessions"
+  },
+  "mcp_tokenCopied": {
+    "message": "ブリッジトークンをコピーしました！",
+    "description": "Status message after copying token"
+  },
+  "mcp_tokenRotated": {
+    "message": "トークンを再生成しました。これまでのエージェントセッションは切断されました。",
+    "description": "Status message after rotating token"
+  },
+  "mcp_portLabel": {
+    "message": "ローカルポート (127.0.0.1):",
+    "description": "Local loopback port label"
+  },
+  "mcp_savePort": {
+    "message": "ポートを保存",
+    "description": "Save custom port button"
+  },
+  "mcp_portSaved": {
+    "message": "ポートを更新しました！",
+    "description": "Status message after saving port"
+  },
+  "mcp_promptTitle": {
+    "message": "あらゆる AI エージェント向けクイック設定プロンプト",
+    "description": "Card title for copyable agent prompt"
+  },
+  "mcp_promptDesc": {
+    "message": "Claude Code、Codex、Antigravity、Cursor、VS Code、Windsurf、Cline、Cherry Studio、Qwen / DeepSeek クライアントなど、あらゆるデスクトップ MCP クライアントで使えます。この3行の指示をエージェントに貼り付けてください（シークレットをローカルで手入力したい場合はトークンなし版をご利用ください）。",
+    "description": "Description for agent prompt card"
+  },
+  "mcp_copyPrompt": {
+    "message": "エージェント用プロンプトをコピー",
+    "description": "Copy agent setup prompt including token"
+  },
+  "mcp_copyPromptSafe": {
+    "message": "トークンなしでコピー",
+    "description": "Copy agent setup prompt with placeholder instead of token"
+  },
+  "mcp_copyConfig": {
+    "message": "JSON 設定をコピー",
+    "description": "Copy standard mcpServers JSON config"
+  },
+  "mcp_promptCopied": {
+    "message": "エージェント設定プロンプトをコピーしました！",
+    "description": "Toast after copying agent prompt"
+  },
+  "mcp_configCopied": {
+    "message": "JSON 設定をコピーしました！",
+    "description": "Toast after copying JSON config"
+  },
+  "mcp_claudeTitle": {
+    "message": "Claude Desktop（.mcpb バンドル）",
+    "description": "Card title for Claude Desktop .mcpb bundle"
+  },
+  "mcp_claudeDesc": {
+    "message": ".mcpb バンドルをダウンロードし、ダブルクリックして Claude Desktop にインストールしたら、コピーしたトークンを Bridge Token に貼り付けてください。",
+    "description": "Instructions for installing .mcpb in Claude Desktop"
+  },
+  "mcp_downloadMcpb": {
+    "message": "Claude Desktop 用 .mcpb をダウンロード",
+    "description": "Download link button for .mcpb"
+  },
+  "mcp_ideTitle": {
+    "message": "ワンクリック導入: Cursor & VS Code",
+    "description": "Card title for Cursor and VS Code deeplinks"
+  },
+  "mcp_ideDesc": {
+    "message": "Node.js 18 以上が必要です。起動コマンドはお使いの OS に合わせて自動調整されます。",
+    "description": "Description for IDE 1-click deeplinks"
+  },
+  "mcp_installCursor": {
+    "message": "Cursor にインストール",
+    "description": "Cursor 1-click install deeplink"
+  },
+  "mcp_installVscode": {
+    "message": "VS Code にインストール",
+    "description": "VS Code 1-click install deeplink"
+  },
+  "mcp_cliTitle": {
+    "message": "各種 MCP クライアント / CLI（Codex、Antigravity、Windsurf、Cherry Studio、Qwen…）",
+    "description": "Card title for CLI npx command"
+  },
+  "mcp_cliDesc": {
+    "message": "npx で起動する標準 MCP stdio サーバー（依存関係ゼロ、Node.js 18+）。MCP 対応のあらゆるデスクトップ AI エージェントで動作し、複数エージェントが1つのローカルポートを自動共有します。",
+    "description": "Description for npx CLI command"
+  },
+  "mcp_copyCli": {
+    "message": "コマンドをコピー",
+    "description": "Copy npx command button"
+  },
+  "mcp_cliCopied": {
+    "message": "コマンドをコピーしました！",
+    "description": "Toast after copying CLI command"
+  },
+  "mcp_windowsNodeHint": {
+    "message": "Windows で Node.js が未導入の場合は PowerShell で1回実行してください: winget install OpenJS.NodeJS.LTS",
+    "description": "Windows hint for installing Node.js LTS via winget"
+  }
+}

@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Free, no limits. Import YouTube, Shorts, playlists, comments & web to Gemini Notebook (NotebookLM). Export chats, copy sources.",
+    "message": "Free, no limits. Import YouTube, Shorts, playlists, comments & web to Gemini Notebook (NotebookLM). Export chats, copy, local MCP.",
     "description": "Extension description"
   },
   "popup_currentPage": {
@@ -758,5 +758,9 @@
   "mcp_cliCopied": {
     "message": "Command copied!",
     "description": "Toast after copying CLI command"
+  },
+  "mcp_windowsNodeHint": {
+    "message": "Windows without Node.js? Install once in PowerShell: winget install OpenJS.NodeJS.LTS",
+    "description": "Windows hint for installing Node.js LTS via winget"
   }
 }

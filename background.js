@@ -7,7 +7,8 @@ importScripts(
   'lib/notebooklm-rpc.js',
   'lib/notebooklm-export.js',
   'lib/mcp-protocol.js',
-  'lib/mcp-bridge-client.js'
+  'lib/mcp-bridge-client.js',
+  'lib/review-prompt.js'
 );
 
 // ============================================
@@ -870,6 +871,17 @@ function flashActionBadge(text, color = '#34C759', durationMs = 3000) {
   }
 }
 
+// Record a successful user action for the non-nagging review prompt (non-fatal)
+async function recordReviewSuccess() {
+  try {
+    if (typeof ReviewPrompt !== 'undefined' && ReviewPrompt && chrome?.storage?.local) {
+      await ReviewPrompt.recordSuccess(chrome.storage.local);
+    }
+  } catch (e) {
+    // Non-fatal
+  }
+}
+
 // Handle messages from popup and content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   handleMessage(request, sender)
@@ -999,11 +1011,21 @@ async function handleMessage(request, sender) {
     case 'get-chat-history':
       return await getChatHistory(params.notebookId, tokens);
 
-    case 'open-export-preview':
-      return await openExportPreview(params);
+    case 'open-export-preview': {
+      const result = await openExportPreview(params);
+      if (result && result.success) {
+        await recordReviewSuccess();
+      }
+      return result;
+    }
 
-    case 'save-chat-as-source':
-      return await addTextSource(params.targetNotebookId, params.text, params.title, tokens);
+    case 'save-chat-as-source': {
+      const result = await addTextSource(params.targetNotebookId, params.text, params.title, tokens);
+      if (result && result.success && !result.error) {
+        await recordReviewSuccess();
+      }
+      return result;
+    }
 
     case 'copy-sources':
       return await copySources(params.sourceNotebookId, params.targetNotebookId, params.sourceIds, tokens);
@@ -1273,7 +1295,11 @@ async function syncDriveSources(notebookId, tokens = null) {
 // Copy selected sources between notebooks
 async function copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
   try {
-    return await NotebookLMAPI.copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens);
+    const result = await NotebookLMAPI.copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens);
+    if (result && !result.error && result.copied > 0) {
+      await recordReviewSuccess();
+    }
+    return result;
   } catch (error) {
     return { error: error.message };
   }
@@ -1708,6 +1734,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       try {
         const tokens = await NotebookLMAPI.getTokens(authuser);
         await NotebookLMAPI.addTextSource(lastNotebook, snipe.text, snipe.title, tokens);
+        await recordReviewSuccess();
         flashActionBadge('✓', '#34C759', 3000);
         return;
       } catch (error) {

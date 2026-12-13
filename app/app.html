@@ -682,6 +682,41 @@
       font-weight: 600;
     }
 
+    /* ===== Review Prompt ===== */
+    .review-prompt {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.3);
+      font-size: 12px;
+      font-weight: 400;
+      color: inherit;
+    }
+
+    .review-prompt-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .review-prompt-actions .btn {
+      margin: 0;
+      padding: 6px 14px;
+      font-size: 12px;
+    }
+
+    .review-later {
+      background: none;
+      border: none;
+      padding: 0 4px;
+      font-size: 12px;
+      color: inherit;
+      opacity: 0.9;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
     /* ===== Actions ===== */
     .actions {
       display: flex;
@@ -1204,6 +1239,11 @@ https://notion.so/page
         <select id="settings-language-select" class="form-select">
           <option value="en">English</option>
           <option value="ru">Русский</option>
+          <option value="ja">日本語</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+          <option value="fr">Français</option>
+          <option value="pt_BR">Português (Brasil)</option>
         </select>
         <div class="link-count" data-i18n="settings_languageHint">Select interface language</div>
       </div>
@@ -1458,6 +1498,7 @@ https://notion.so/page
           <div class="mcp-setup-desc" data-i18n="mcp_cliDesc">
             Standard MCP stdio server via npx (zero dependencies, Node.js 18+). Works with any MCP-compatible desktop AI agent — multiple agents share one local port automatically.
           </div>
+          <div class="mcp-setup-desc" id="mcp-windows-node-hint" data-i18n="mcp_windowsNodeHint">Windows without Node.js? Install once in PowerShell: winget install OpenJS.NodeJS.LTS</div>
           <div class="mcp-code-row">
             <code id="mcp-cli-command">npx -y add-to-notebooklm-mcp</code>
             <button type="button" id="mcp-copy-cli-btn" class="btn btn-secondary btn-sm">
@@ -1484,6 +1525,7 @@ https://notion.so/page
   <script src="../lib/i18n.js"></script>
   <script src="../lib/notebook-picker.js"></script>
   <script src="../lib/mcp-protocol.js"></script>
+  <script src="../lib/review-prompt.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

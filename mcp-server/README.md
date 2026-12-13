@@ -6,7 +6,7 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 
 ## Requirements
 
-- **Node.js ≥ 18**
+- **Node.js ≥ 18** — Windows without Node.js? Install once in PowerShell: `winget install OpenJS.NodeJS.LTS`
 - **Chrome ≥ 120** with [Add to NotebookLM · Gemini Notebook](https://chromewebstore.google.com/detail/add-to-notebooklm/pdkgjccfmjghjelcogecndopngnjhope) v1.4.0+
 - Local MCP Bridge enabled in the extension's **AI Agents / MCP** tab (off by default)
 
@@ -22,7 +22,15 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 
 - **Claude Desktop (`.mcpb` bundle):** Download `add-to-notebooklm.mcpb` from [GitHub Releases](https://github.com/AndyShaman/add_to_NotebookLM/releases/latest/download/add-to-notebooklm.mcpb), double-click to install, and paste the copied token into **Bridge Token**.
 - **Cursor / VS Code:** Click the 1-click install link directly in the extension's **AI Agents / MCP** tab.
-- **Any MCP client (Codex, Antigravity, Claude Code, Windsurf, Cline, Cherry Studio, Qwen/DeepSeek clients, etc.) — macOS / Linux:**
+- **Claude Code:**
+
+```bash
+claude mcp add add-to-notebooklm -e NLM_BRIDGE_TOKEN=<PASTE_TOKEN_FROM_EXTENSION> -- npx -y add-to-notebooklm-mcp
+```
+
+- **Gemini CLI:** Add the `mcpServers` block below to `~/.gemini/settings.json`.
+- **Codex CLI:** Add the server with `codex mcp add add-to-notebooklm --env NLM_BRIDGE_TOKEN=<PASTE_TOKEN_FROM_EXTENSION> -- npx -y add-to-notebooklm-mcp` (or in `~/.codex/config.toml`).
+- **Any MCP client (Antigravity, Windsurf, Cline, Cherry Studio, Qwen/DeepSeek clients, etc.) — macOS / Linux:**
 
 ```json
 {

@@ -14,10 +14,10 @@ function readJson(relPath) {
 }
 
 describe('v1.4 MCP extension manifest, UI, locales, package, and background checks', () => {
-  it('manifest.json is v1.4.0 with alarms, minimum_chrome_version 120, no nativeMessaging/downloads, and strict host_permissions', () => {
+  it('manifest.json is v1.4.x with alarms, minimum_chrome_version 120, no nativeMessaging/downloads, and strict host_permissions', () => {
     const manifest = readJson('manifest.json');
 
-    assert.equal(manifest.version, '1.4.0');
+    assert.match(manifest.version, /^1\.4\.\d+$/);
     assert.equal(manifest.minimum_chrome_version, '120');
     assert.ok(Array.isArray(manifest.permissions));
     assert.equal(manifest.permissions.includes('alarms'), true);
