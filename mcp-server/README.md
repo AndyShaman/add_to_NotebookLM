@@ -1,5 +1,7 @@
 # add-to-notebooklm-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-andyshaman-add-to-notebooklm-a8caef6c/badge.svg)](https://www.tensorblock.co/mcp/servers/github-andyshaman-add-to-notebooklm-a8caef6c)
+
 Zero-dependency local MCP (Model Context Protocol) bridge server for the **Add to NotebookLM · Gemini Notebook** Chrome extension.
 
 Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Code**, **Codex**, **Antigravity**, **Cursor**, **VS Code**, **Windsurf**, **Cline**, **Cherry Studio**, **Qwen / DeepSeek** desktop clients, and any other standard MCP stdio client) directly to your own Google NotebookLM (Gemini Notebook) notebooks over loopback (`127.0.0.1`) — with no third-party servers and no cloud credentials.

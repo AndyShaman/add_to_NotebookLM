@@ -4,6 +4,8 @@
 
 <h1 align="center">Add to NotebookLM · Gemini Notebook</h1>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-andyshaman-add-to-notebooklm-a8caef6c/badge.svg)](https://www.tensorblock.co/mcp/servers/github-andyshaman-add-to-notebooklm-a8caef6c)
+
 <p align="center">
   Chrome extension for Google Gemini Notebook (NotebookLM).<br>
   Add web pages, YouTube videos, Shorts, playlists, channels, comments &amp; text snippets, export chats to Markdown/PDF, copy sources, and connect desktop AI agents via local MCP.
