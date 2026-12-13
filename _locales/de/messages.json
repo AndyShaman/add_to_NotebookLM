@@ -628,7 +628,7 @@
     "description": "Master opt-in toggle for MCP bridge"
   },
   "mcp_dataFlowNotice": {
-    "message": "Läuft strikt lokal auf 127.0.0.1. Notebook-Daten werden nur mit dem von dir verbundenen Desktop-KI-Agenten geteilt — niemals mit dem Entwickler der Erweiterung. Hinweis: Der verbundene Agent kann Tool-Ergebnisse gemäß seiner Datenschutzrichtlinie an seinen KI-Anbieter senden.",
+    "message": "Läuft strikt lokal auf 127.0.0.1. Notebook-Daten werden nur mit dem von dir verbundenen Desktop-KI-Agenten geteilt — niemals mit dem Entwickler der Erweiterung. Hinweis: Der verbundene Agent kann Tool-Ergebnisse gemäß den Datenschutzrichtlinien dieses Agenten und seines Anbieters an seinen KI-Anbieter senden.",
     "description": "Privacy and data-flow notice for MCP bridge"
   },
   "mcp_allowDelete": {

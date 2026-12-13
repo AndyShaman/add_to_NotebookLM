@@ -871,11 +871,20 @@ function flashActionBadge(text, color = '#34C759', durationMs = 3000) {
   }
 }
 
+// Serialized controller for the non-nagging review prompt state machine
+const reviewPromptController =
+  typeof ReviewPrompt !== 'undefined' &&
+  ReviewPrompt &&
+  typeof ReviewPrompt.createController === 'function' &&
+  chrome?.storage?.local
+    ? ReviewPrompt.createController(chrome.storage.local)
+    : null;
+
 // Record a successful user action for the non-nagging review prompt (non-fatal)
 async function recordReviewSuccess() {
   try {
-    if (typeof ReviewPrompt !== 'undefined' && ReviewPrompt && chrome?.storage?.local) {
-      await ReviewPrompt.recordSuccess(chrome.storage.local);
+    if (reviewPromptController) {
+      await reviewPromptController.recordSuccess();
     }
   } catch (e) {
     // Non-fatal
@@ -933,6 +942,11 @@ async function handleMessage(request, sender) {
     'get-parse-status',
     'cancel-parse',
     'open-export-preview',
+    'review-prompt-record',
+    'review-prompt-claim',
+    'review-prompt-release',
+    'review-prompt-rate',
+    'review-prompt-dismiss',
     'mcp-get-status',
     'mcp-set-enabled',
     'mcp-set-allow-delete',
@@ -1095,6 +1109,47 @@ async function handleMessage(request, sender) {
       }
       doParseComments(params.notebookId, params.videoId, params.tabId, authuser);
       return { started: true };
+
+    case 'review-prompt-record':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        await reviewPromptController.recordSuccess();
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-claim':
+      try {
+        if (!reviewPromptController) return { show: false };
+        return await reviewPromptController.claimShow(Date.now());
+      } catch (error) {
+        return { show: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-release':
+      try {
+        if (!reviewPromptController) return { released: false };
+        return await reviewPromptController.releaseShow(params.claimedAt, params.previousState);
+      } catch (error) {
+        return { released: false, ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-rate':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        return await reviewPromptController.markRated(Date.now());
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
+
+    case 'review-prompt-dismiss':
+      try {
+        if (!reviewPromptController) return { ok: false };
+        return await reviewPromptController.markDismissed(Date.now());
+      } catch (error) {
+        return { ok: false, error: error?.message || String(error) };
+      }
 
     case 'mcp-get-status':
       return await getMcpUiStatus();

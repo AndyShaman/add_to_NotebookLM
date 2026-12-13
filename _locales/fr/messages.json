@@ -4,7 +4,7 @@
     "description": "Extension name"
   },
   "extDescription": {
-    "message": "Importez pages web, YouTube et Shorts dans Gemini Notebook (NotebookLM), exportez chats en MD/PDF, copiez sources et pont MCP local.",
+    "message": "Importez web, YouTube et Shorts dans Gemini Notebook (NotebookLM), exportez chats en MD/PDF, copiez sources et connectez MCP local.",
     "description": "Extension description"
   },
   "popup_currentPage": {

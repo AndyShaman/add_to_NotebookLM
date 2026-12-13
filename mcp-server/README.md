@@ -25,11 +25,12 @@ Connect **any MCP-compatible desktop AI agent** (**Claude Desktop**, **Claude Co
 - **Claude Code:**
 
 ```bash
-claude mcp add add-to-notebooklm -e NLM_BRIDGE_TOKEN=<PASTE_TOKEN_FROM_EXTENSION> -- npx -y add-to-notebooklm-mcp
+claude mcp add add-to-notebooklm -e NLM_BRIDGE_TOKEN="$NLM_BRIDGE_TOKEN" -- npx -y add-to-notebooklm-mcp
 ```
 
 - **Gemini CLI:** Add the `mcpServers` block below to `~/.gemini/settings.json`.
-- **Codex CLI:** Add the server with `codex mcp add add-to-notebooklm --env NLM_BRIDGE_TOKEN=<PASTE_TOKEN_FROM_EXTENSION> -- npx -y add-to-notebooklm-mcp` (or in `~/.codex/config.toml`).
+- **Codex CLI:** Add the server with `codex mcp add add-to-notebooklm --env NLM_BRIDGE_TOKEN="$NLM_BRIDGE_TOKEN" -- npx -y add-to-notebooklm-mcp` (or in `~/.codex/config.toml`).
+  > Note: Export `NLM_BRIDGE_TOKEN` in your session (or add it directly in your MCP config file) instead of pasting the raw token inline so it is not saved in shell history.
 - **Any MCP client (Antigravity, Windsurf, Cline, Cherry Studio, Qwen/DeepSeek clients, etc.) — macOS / Linux:**
 
 ```json

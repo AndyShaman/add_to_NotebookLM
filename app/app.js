@@ -874,14 +874,13 @@ async function importUrls(notebookId, urls) {
   }
 }
 
-// Count successful imports for the review prompt
+// Count successful imports for the review prompt (serialized via background controller)
 async function recordImportSuccess() {
-  if (typeof ReviewPrompt !== 'undefined' && ReviewPrompt) {
-    await ReviewPrompt.recordSuccess(chrome.storage.local);
-    return;
+  try {
+    await sendMessage({ cmd: 'review-prompt-record' });
+  } catch (_) {
+    // Non-fatal: review counter errors must never break an import
   }
-  const { importSuccessCount = 0 } = await chrome.storage.local.get('importSuccessCount');
-  await chrome.storage.local.set({ importSuccessCount: importSuccessCount + 1 });
 }
 
 // Ask for a Chrome Web Store review inline inside #status (non-nagging, max 2 shows, 14-day cooldown)
@@ -891,25 +890,29 @@ async function maybeShowReviewPrompt() {
   if (!statusDiv || !statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
 
   isReviewPromptInFlight = true;
+  let shouldRestoreAutoHide = false;
+  if (statusTimeout) {
+    clearTimeout(statusTimeout);
+    statusTimeout = null;
+    shouldRestoreAutoHide = true;
+  }
+
   try {
-    const state = await chrome.storage.local.get(ReviewPrompt.STORAGE_KEYS);
-    const now = Date.now();
-    if (!ReviewPrompt.shouldShow(state, now)) return;
-    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
+    const claim = await sendMessage({ cmd: 'review-prompt-claim' });
+    if (!claim || !claim.show) return;
 
-    const shownUpdate = ReviewPrompt.nextStateOnShow(state, now);
-    await chrome.storage.local.set(shownUpdate);
-    const postShowState = { ...state, ...shownUpdate };
-
-    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
-
-    // Give the user 15s to notice the inline review prompt, then auto-hide cleanly
-    if (statusTimeout) {
-      clearTimeout(statusTimeout);
+    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) {
+      try {
+        await sendMessage({
+          cmd: 'review-prompt-release',
+          claimedAt: claim.claimedAt,
+          previousState: claim.previousState
+        });
+      } catch (_) {
+        // Non-fatal
+      }
+      return;
     }
-    statusTimeout = setTimeout(() => {
-      hideStatus();
-    }, 15000);
 
     const promptDiv = document.createElement('div');
     promptDiv.className = 'review-prompt';
@@ -928,7 +931,11 @@ async function maybeShowReviewPrompt() {
     rateBtn.addEventListener('click', async () => {
       promptDiv.remove();
       hideStatus();
-      await chrome.storage.local.set(ReviewPrompt.nextStateOnRate(Date.now()));
+      try {
+        await sendMessage({ cmd: 'review-prompt-rate' });
+      } catch (_) {
+        // Non-fatal
+      }
       chrome.tabs.create({ url: ReviewPrompt.REVIEWS_URL });
     });
 
@@ -937,8 +944,12 @@ async function maybeShowReviewPrompt() {
     laterBtn.textContent = I18n ? I18n.get('review_later') : 'Not now';
     laterBtn.addEventListener('click', async () => {
       promptDiv.remove();
-      await chrome.storage.local.set(ReviewPrompt.nextStateOnDismiss(postShowState, Date.now()));
       hideStatus();
+      try {
+        await sendMessage({ cmd: 'review-prompt-dismiss' });
+      } catch (_) {
+        // Non-fatal
+      }
     });
 
     actionsDiv.appendChild(rateBtn);
@@ -946,7 +957,29 @@ async function maybeShowReviewPrompt() {
     promptDiv.appendChild(textDiv);
     promptDiv.appendChild(actionsDiv);
     statusDiv.appendChild(promptDiv);
+
+    // Give the user 15s to notice the inline review prompt, then auto-hide cleanly
+    if (statusTimeout) {
+      clearTimeout(statusTimeout);
+    }
+    statusTimeout = setTimeout(() => {
+      hideStatus();
+    }, 15000);
+    shouldRestoreAutoHide = false;
+  } catch (_) {
+    // Non-fatal: messaging/storage errors must never break the app page
   } finally {
+    if (
+      shouldRestoreAutoHide &&
+      statusTimeout === null &&
+      statusDiv &&
+      statusDiv.classList.contains('success') &&
+      !statusDiv.querySelector('.review-prompt')
+    ) {
+      statusTimeout = setTimeout(() => {
+        hideStatus();
+      }, 5000);
+    }
     isReviewPromptInFlight = false;
   }
 }
