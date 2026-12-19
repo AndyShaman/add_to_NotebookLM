@@ -181,6 +181,11 @@ const NotebookLMAPI = {
           (this._tokenEpochs.get(normalizedAuthuser) || 0) === myAuthEpoch &&
           this.inFlightTokenFetches.get(normalizedAuthuser) === inFlightEntry;
         if (!isCurrent) {
+          const newerCached = this.getCachedTokenEntry(normalizedAuthuser);
+          if (newerCached) {
+            return newerCached.tokens;
+          }
+          this._managedTokenRefs.add(tokens);
           return tokens;
         }
         this._managedTokenRefs.add(tokens);
@@ -526,7 +531,6 @@ const NotebookLMAPI = {
         throw error;
       }
       const authuser = this.normalizeAuthuser(activeTokens.authuser);
-      this.invalidateTokens(authuser);
       const freshTokens = await this.getTokens(authuser, { forceRefresh: true });
       return await this._sendRpc(rpcId, params, sourcePath, freshTokens, timeoutMs);
     }
@@ -970,7 +974,6 @@ const NotebookLMAPI = {
       if (!usedCachedToken || !this.isAuthOrStaleTokenError(error)) {
         throw error;
       }
-      this.invalidateTokens(authuser);
       const freshTokens = await this.getTokens(authuser, { forceRefresh: true });
       text = await this._sendAskRequest(params, freshTokens);
     }
