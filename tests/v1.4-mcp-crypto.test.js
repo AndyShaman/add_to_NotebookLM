@@ -22,6 +22,17 @@ describe('v1.4 MCP crypto, validation, and setup artifacts', () => {
     assert.equal(extHmac, srvHmac);
     assert.match(extHmac, /^[0-9a-f]{96}$/);
 
+    const hubExtProofClient = await McpProtocol.makeHubExtProof(token, 1, 'hubNonce-1', 'extNonce-1');
+    const hubExtProofServer = ServerProtocol.makeHubExtProof(token, 1, 'hubNonce-1', 'extNonce-1');
+    assert.equal(hubExtProofClient, hubExtProofServer);
+    assert.match(hubExtProofClient, /^[0-9a-f]{96}$/);
+
+    const hubProofClient = await McpProtocol.makeHubProof(token, 1, 'hubNonce-1', 'extNonce-1');
+    const hubProofServer = ServerProtocol.makeHubProof(token, 1, 'hubNonce-1', 'extNonce-1');
+    assert.equal(hubProofClient, hubProofServer);
+    assert.match(hubProofClient, /^[0-9a-f]{96}$/);
+    assert.notEqual(hubExtProofClient, hubProofClient);
+
     const extProofClient = await McpProtocol.makeExtProof(token, 1, 'sess-1', 'agentNonce-1', 'extNonce-1');
     const extProofServer = await ServerProtocol.makeExtProof(token, 1, 'sess-1', 'agentNonce-1', 'extNonce-1');
     assert.equal(extProofClient, extProofServer);

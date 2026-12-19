@@ -230,8 +230,9 @@ describe('v1.4 Opus 5.5 pre-release audit regression suite', () => {
   describe('A2: Two Chrome profiles superseded loop prevention', () => {
     it('BridgeNode closes superseded extension socket with 4001 (not 1000)', async t => {
       const port = await getFreePort();
+      const token = McpProtocol.generateBridgeToken();
       const hub = new BridgeNode({
-        token: McpProtocol.generateBridgeToken(),
+        token,
         extensionId: TEST_EXT_ID,
         host: '127.0.0.1',
         port
@@ -249,29 +250,32 @@ describe('v1.4 Opus 5.5 pre-release audit regression suite', () => {
         await hub.stop();
       });
 
-      const ws1 = new WebSocket(`ws://127.0.0.1:${port}/extension`, {
-        headers: { Origin: `chrome-extension://${TEST_EXT_ID}` }
-      });
-      sockets.push(ws1);
+      const connectAuthenticatedExt = () =>
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(`ws://127.0.0.1:${port}/extension`, {
+            headers: { Origin: `chrome-extension://${TEST_EXT_ID}` }
+          });
+          sockets.push(ws);
+          ws.addEventListener('error', () => reject(new Error('ext ws error')), { once: true });
+          ws.addEventListener('message', async ev => {
+            const msg = JSON.parse(String(ev.data));
+            if (msg.type === 'hub_hello' && msg.hubNonce) {
+              const extNonce = McpProtocol.generateNonceHex();
+              const extProof = await McpProtocol.makeHubExtProof(token, 1, msg.hubNonce, extNonce);
+              ws.send(JSON.stringify({ type: 'ext_auth', protocolVersion: 1, extNonce, extProof }));
+            } else if (msg.type === 'hub_ready') {
+              resolve(ws);
+            }
+          });
+        });
 
-      await new Promise((resolve, reject) => {
-        ws1.addEventListener('open', resolve, { once: true });
-        ws1.addEventListener('error', () => reject(new Error('ws1 error')), { once: true });
-      });
+      const ws1 = await connectAuthenticatedExt();
 
       const ws1Closed = new Promise(resolve => {
         ws1.addEventListener('close', ev => resolve({ code: ev.code, reason: ev.reason }), { once: true });
       });
 
-      const ws2 = new WebSocket(`ws://127.0.0.1:${port}/extension`, {
-        headers: { Origin: `chrome-extension://${TEST_EXT_ID}` }
-      });
-      sockets.push(ws2);
-
-      await new Promise((resolve, reject) => {
-        ws2.addEventListener('open', resolve, { once: true });
-        ws2.addEventListener('error', () => reject(new Error('ws2 error')), { once: true });
-      });
+      await connectAuthenticatedExt();
 
       const closeEv = await ws1Closed;
       assert.equal(closeEv.code, 4001, `Expected superseded close code 4001, got ${closeEv.code}`);

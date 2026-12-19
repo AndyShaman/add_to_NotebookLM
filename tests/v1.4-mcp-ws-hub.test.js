@@ -345,6 +345,13 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
       let listCalls = 0;
 
       const hub = new BridgeNode({
+        token: realToken,
+        extensionId: TEST_EXT_ID,
+        host: '127.0.0.1',
+        port
+      });
+
+      const wrongPeer = new BridgeNode({
         token: wrongToken,
         extensionId: TEST_EXT_ID,
         host: '127.0.0.1',
@@ -364,15 +371,20 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
       });
 
       await hub.start();
+      await wrongPeer.start();
       try {
         await client.connect();
+        await waitForCondition(() => client.connected && hub.activeExtensionWs, {
+          label: 'client authenticated to hub'
+        });
         await assert.rejects(
-          () => hub.call('list_notebooks', {}),
+          () => wrongPeer.call('list_notebooks', {}),
           err => err.code === 'AUTH_FAILED' || /AUTH_FAILED/.test(err.message)
         );
         assert.equal(listCalls, 0);
       } finally {
         await client.disconnect();
+        await wrongPeer.stop();
         await hub.stop();
       }
     });
@@ -395,14 +407,19 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
           headers: { Origin: `chrome-extension://${TEST_EXT_ID}` }
         });
 
+        const closedPromise = new Promise(resolve => {
+          rogueWs.addEventListener('close', ev => resolve({ code: ev.code, reason: ev.reason }), {
+            once: true
+          });
+        });
+
         rogueWs.addEventListener('message', event => {
           const msg = JSON.parse(String(event.data));
           extSentFrames.push(msg);
-          if (msg.type === 'e2e_hello') {
+          if (msg.type === 'hub_hello') {
             rogueWs.send(
               JSON.stringify({
-                type: 'e2e_challenge',
-                sessionId: msg.sessionId,
+                type: 'ext_auth',
                 protocolVersion: 1,
                 extNonce: 'fake-ext-nonce',
                 extProof: 'a'.repeat(96)
@@ -411,23 +428,214 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
           }
         });
 
-        await new Promise((resolve, reject) => {
-          rogueWs.addEventListener('open', resolve, { once: true });
-          rogueWs.addEventListener('error', reject, { once: true });
-        });
-
-        await assert.rejects(
-          () => hub.call('list_notebooks', {}),
-          err => err.code === 'AUTH_FAILED' || /AUTH_FAILED/.test(err.message)
-        );
-
+        const closeEv = await closedPromise;
+        assert.equal(closeEv.code, 1008, `Expected close code 1008 for invalid extProof, got ${closeEv.code}`);
+        assert.equal(hub.activeExtensionWs, null, 'Rogue extension must never be promoted');
         assert.equal(
-          extSentFrames.some(m => m.type === 'e2e_verify' || m.type === 'rpc_request'),
+          extSentFrames.some(m => m.type === 'hub_auth_error' && m.code === 'AUTH_FAILED'),
+          true,
+          'Rogue extension should receive hub_auth_error AUTH_FAILED before close'
+        );
+        assert.equal(
+          extSentFrames.some(m => m.type === 'e2e_hello' || m.type === 'e2e_verify' || m.type === 'rpc_request'),
           false,
-          'BridgeNode must never send agentProof or rpc_request to unauthenticated extension'
+          'BridgeNode must never send e2e_hello, agentProof, or rpc_request to unauthenticated extension'
         );
       } finally {
         if (rogueWs && rogueWs.readyState <= 1) rogueWs.close();
+        await hub.stop();
+      }
+    });
+
+    it('rejects unauthenticated /extension upgrade without evicting active McpBridgeClient, while authenticated client supersedes cleanly', async () => {
+      const token = McpProtocol.generateBridgeToken();
+      const port = await getFreePort();
+      const hub = new BridgeNode({
+        token,
+        extensionId: TEST_EXT_ID,
+        host: '127.0.0.1',
+        port,
+        extensionAuthTimeoutMs: 200
+      });
+
+      let client1Calls = 0;
+      let client2Calls = 0;
+
+      const client1 = new McpBridgeClient({
+        url: `ws://127.0.0.1:${port}/extension`,
+        token,
+        pingIntervalMs: 0,
+        createWebSocket: createSpyWebSocketFactory(`chrome-extension://${TEST_EXT_ID}`),
+        handlers: {
+          list_notebooks: async () => {
+            client1Calls += 1;
+            return [{ id: 'nb-c1', title: 'Client 1' }];
+          }
+        }
+      });
+
+      const client2 = new McpBridgeClient({
+        url: `ws://127.0.0.1:${port}/extension`,
+        token,
+        pingIntervalMs: 0,
+        createWebSocket: createSpyWebSocketFactory(`chrome-extension://${TEST_EXT_ID}`),
+        handlers: {
+          list_notebooks: async () => {
+            client2Calls += 1;
+            return [{ id: 'nb-c2', title: 'Client 2' }];
+          }
+        }
+      });
+
+      await hub.start();
+      let silentUnauthWs = null;
+      let badProofUnauthWs = null;
+      try {
+        await client1.connect();
+        await waitForCondition(() => client1.connected && hub.activeExtensionWs, {
+          label: 'client1 authenticated to hub'
+        });
+        assert.deepEqual(await hub.call('list_notebooks', {}), [{ id: 'nb-c1', title: 'Client 1' }]);
+        const originalSessionId = hub.localSession.sessionId;
+        assert.ok(originalSessionId, 'Expected established E2E sessionId');
+
+        // 1) Silent unauthenticated /extension upgrade with valid Origin times out with 1008
+        silentUnauthWs = await WsFraming.connectWsClient({
+          host: '127.0.0.1',
+          port,
+          path: '/extension',
+          headers: { Origin: `chrome-extension://${TEST_EXT_ID}` },
+          maxPayloadBytes: 4 * 1024 * 1024,
+          timeoutMs: 3000
+        });
+        const silentClosed = new Promise(resolve => {
+          silentUnauthWs.on('close', code => resolve(code));
+        });
+        const silentCloseCode = await silentClosed;
+        assert.equal(silentCloseCode, 1008, `Expected 1008 timeout close, got ${silentCloseCode}`);
+
+        // 2) Unauthenticated /extension upgrade with wrong HMAC proof is rejected with 1008
+        badProofUnauthWs = await WsFraming.connectWsClient({
+          host: '127.0.0.1',
+          port,
+          path: '/extension',
+          headers: { Origin: `chrome-extension://${TEST_EXT_ID}` },
+          maxPayloadBytes: 4 * 1024 * 1024,
+          timeoutMs: 3000
+        });
+        const badProofClosed = new Promise(resolve => {
+          badProofUnauthWs.on('close', code => resolve(code));
+        });
+        badProofUnauthWs.on('message', raw => {
+          const msg = JSON.parse(String(raw));
+          if (msg.type === 'hub_hello') {
+            badProofUnauthWs.sendJson({
+              type: 'ext_auth',
+              protocolVersion: 1,
+              extNonce: 'spoofed-nonce',
+              extProof: '0'.repeat(96)
+            });
+          }
+        });
+        const badProofCloseCode = await badProofClosed;
+        assert.equal(badProofCloseCode, 1008, `Expected 1008 bad-proof close, got ${badProofCloseCode}`);
+
+        // Verify client1 was NOT closed with 4001, NOT superseded, and session was NOT reset
+        assert.equal(client1.connected, true);
+        assert.equal(client1.state, 'connected');
+        assert.equal(hub.localSession.sessionId, originalSessionId);
+        assert.deepEqual(await hub.call('list_notebooks', {}), [{ id: 'nb-c1', title: 'Client 1' }]);
+        assert.equal(client1Calls, 2);
+
+        // 3) Legitimate second McpBridgeClient with valid token supersedes client1 cleanly with 4001
+        await client2.connect();
+        await waitForCondition(() => client2.connected && client1.state === 'superseded', {
+          label: 'client2 supersedes client1'
+        });
+        assert.equal(client1.connected, false);
+        assert.equal(client1.shouldReconnect, false);
+        assert.deepEqual(await hub.call('list_notebooks', {}), [{ id: 'nb-c2', title: 'Client 2' }]);
+        assert.equal(client2Calls, 1);
+      } finally {
+        if (silentUnauthWs && !silentUnauthWs.closed) silentUnauthWs.terminate();
+        if (badProofUnauthWs && !badProofUnauthWs.closed) badProofUnauthWs.terminate();
+        await client2.disconnect();
+        await client1.disconnect();
+        await hub.stop();
+      }
+    });
+
+    it('caps concurrent pending /extension sockets by evicting oldest without disturbing active extension', async () => {
+      const token = McpProtocol.generateBridgeToken();
+      const port = await getFreePort();
+      const hub = new BridgeNode({
+        token,
+        extensionId: TEST_EXT_ID,
+        host: '127.0.0.1',
+        port,
+        extensionAuthTimeoutMs: 5000,
+        maxPendingExtensionSockets: 2
+      });
+
+      const client = new McpBridgeClient({
+        url: `ws://127.0.0.1:${port}/extension`,
+        token,
+        pingIntervalMs: 0,
+        createWebSocket: createSpyWebSocketFactory(`chrome-extension://${TEST_EXT_ID}`),
+        handlers: {
+          list_notebooks: async () => [{ id: 'nb-cap', title: 'Cap Test' }]
+        }
+      });
+
+      await hub.start();
+      const pendingSockets = [];
+      try {
+        await client.connect();
+        await waitForCondition(() => client.connected && hub.activeExtensionWs, {
+          label: 'client connected'
+        });
+
+        const ws1 = await WsFraming.connectWsClient({
+          host: '127.0.0.1',
+          port,
+          path: '/extension',
+          headers: { Origin: `chrome-extension://${TEST_EXT_ID}` },
+          maxPayloadBytes: 4 * 1024 * 1024,
+          timeoutMs: 3000
+        });
+        pendingSockets.push(ws1);
+        const ws1Closed = new Promise(resolve => ws1.on('close', code => resolve(code)));
+
+        const ws2 = await WsFraming.connectWsClient({
+          host: '127.0.0.1',
+          port,
+          path: '/extension',
+          headers: { Origin: `chrome-extension://${TEST_EXT_ID}` },
+          maxPayloadBytes: 4 * 1024 * 1024,
+          timeoutMs: 3000
+        });
+        pendingSockets.push(ws2);
+
+        const ws3 = await WsFraming.connectWsClient({
+          host: '127.0.0.1',
+          port,
+          path: '/extension',
+          headers: { Origin: `chrome-extension://${TEST_EXT_ID}` },
+          maxPayloadBytes: 4 * 1024 * 1024,
+          timeoutMs: 3000
+        });
+        pendingSockets.push(ws3);
+
+        const evictedCode = await ws1Closed;
+        assert.equal(evictedCode, 1008, `Expected oldest pending socket evicted with 1008, got ${evictedCode}`);
+        assert.ok(hub.pendingExtensionSockets.size <= 2, 'Pending sockets must not exceed cap');
+        assert.equal(client.connected, true);
+        assert.deepEqual(await hub.call('list_notebooks', {}), [{ id: 'nb-cap', title: 'Cap Test' }]);
+      } finally {
+        for (const s of pendingSockets) {
+          if (!s.closed) s.terminate();
+        }
+        await client.disconnect();
         await hub.stop();
       }
     });
@@ -508,7 +716,7 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
       }
     });
 
-    it('rotates token without restarting HUB (B2 fix): old token fails, new PEER succeeds via same HUB', async () => {
+    it('rotates token safely: old HUB rejects mismatched token with auth error & backoff, new HUB succeeds after failover', async () => {
       const tokenT1 = McpProtocol.generateBridgeToken();
       const tokenT2 = McpProtocol.generateBridgeToken();
       const port = await getFreePort();
@@ -523,7 +731,8 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
       const client = new McpBridgeClient({
         url: `ws://127.0.0.1:${port}/extension`,
         token: tokenT1,
-        reconnectDelayMs: 30,
+        reconnectDelayMs: 40,
+        maxReconnectDelayMs: 400,
         createWebSocket: createSpyWebSocketFactory(`chrome-extension://${TEST_EXT_ID}`),
         handlers: {
           list_notebooks: async () => [{ id: 'nb-rot', title: 'Rotated' }]
@@ -546,17 +755,32 @@ describe('v1.4 MCP WebSocket framing, security, E2E auth, and Hub-or-Join', () =
         await nodeC.start();
         assert.equal(nodeC.role, 'peer');
 
-        await assert.rejects(
-          () => nodeA.call('list_notebooks', {}),
-          err => err.code === 'AUTH_FAILED' || /AUTH_FAILED/.test(err.message)
+        // Old HUB (tokenT1) must reject rotated client (tokenT2) with clear auth error and backoff
+        await waitForCondition(
+          () =>
+            client.connected === false &&
+            typeof client.lastError === 'string' &&
+            /token mismatch|authentication failed/i.test(client.lastError) &&
+            client._reconnectAttempts >= 1,
+          { timeoutMs: 3000, label: 'client receives auth error and backs off against old HUB' }
         );
+        assert.equal(nodeA.activeExtensionWs, null);
+
+        // Once old HUB stops and nodeC (tokenT2) promotes to HUB, client authenticates and serves RPCs
+        await nodeA.stop();
+        await waitForCondition(() => nodeC.role === 'hub', {
+          timeoutMs: 4000,
+          label: 'nodeC promotion to hub'
+        });
 
         const resC = await nodeC.call('list_notebooks', {});
         assert.deepEqual(resC, [{ id: 'nb-rot', title: 'Rotated' }]);
+        assert.equal(client.connected, true);
+        assert.equal(client.lastError, null);
       } finally {
         await client.disconnect();
         await nodeC.stop();
-        await nodeA.stop();
+        await nodeA.stop().catch(() => {});
       }
     });
 

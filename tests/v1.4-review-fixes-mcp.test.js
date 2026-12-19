@@ -604,7 +604,15 @@ describe('v1.4 Round 1 review regression tests — MCP bridge', () => {
         path: '/extension',
         headers: { Origin: `chrome-extension://${TEST_EXT_ID}` }
       });
-      extWs.on('message', raw => extReceived.push(JSON.parse(String(raw))));
+      extWs.on('message', raw => {
+        const msg = JSON.parse(String(raw));
+        extReceived.push(msg);
+        if (msg.type === 'hub_hello' && msg.hubNonce) {
+          const extNonce = ServerProtocol.generateNonceHex();
+          const extProof = ServerProtocol.makeHubExtProof('hub-lock-token', 1, msg.hubNonce, extNonce);
+          extWs.sendJson({ type: 'ext_auth', protocolVersion: 1, extNonce, extProof });
+        }
+      });
 
       await waitForCondition(() => hub.activeExtensionWs, { label: 'extension connected to hub' });
 

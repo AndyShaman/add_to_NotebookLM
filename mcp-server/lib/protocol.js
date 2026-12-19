@@ -59,6 +59,20 @@ function timingSafeEqualHex(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function makeHubExtProof(token, protocolVersion, hubNonce, extNonce) {
+  return computeHmacSha384Hex(
+    token,
+    canonicalJson(['hub_ext', protocolVersion, hubNonce, extNonce])
+  );
+}
+
+function makeHubProof(token, protocolVersion, hubNonce, extNonce) {
+  return computeHmacSha384Hex(
+    token,
+    canonicalJson(['hub', protocolVersion, hubNonce, extNonce])
+  );
+}
+
 function makeExtProof(token, protocolVersion, sessionId, agentNonce, extNonce) {
   return computeHmacSha384Hex(
     token,
@@ -480,6 +494,8 @@ module.exports = {
   canonicalJson,
   computeHmacSha384Hex,
   timingSafeEqualHex,
+  makeHubExtProof,
+  makeHubProof,
   makeExtProof,
   makeAgentProof,
   deriveSessionKey,

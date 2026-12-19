@@ -5,6 +5,8 @@ const ServerProtocol = require('./protocol.js');
 const WsFraming = require('./ws-framing.js');
 
 const MAX_SESSIONS_PER_PEER = 16;
+const DEFAULT_EXTENSION_AUTH_TIMEOUT_MS = 5000;
+const DEFAULT_MAX_PENDING_EXTENSION_SOCKETS = 4;
 
 function makeError(code, message) {
   const err = new Error(message || code);
@@ -456,7 +458,9 @@ class BridgeNode {
     port = ServerProtocol.DEFAULT_PORT,
     coldStartWaitMs = ServerProtocol.COLD_START_WAIT_MS,
     failoverJitterMinMs = 100,
-    failoverJitterMaxMs = 400
+    failoverJitterMaxMs = 400,
+    extensionAuthTimeoutMs = DEFAULT_EXTENSION_AUTH_TIMEOUT_MS,
+    maxPendingExtensionSockets = DEFAULT_MAX_PENDING_EXTENSION_SOCKETS
   } = {}) {
     this.token = token || '';
     this.extensionId = extensionId || ServerProtocol.DEFAULT_EXTENSION_ID;
@@ -465,6 +469,11 @@ class BridgeNode {
     this.coldStartWaitMs = coldStartWaitMs;
     this.failoverJitterMinMs = failoverJitterMinMs;
     this.failoverJitterMaxMs = failoverJitterMaxMs;
+    this.extensionAuthTimeoutMs = Math.max(50, Number(extensionAuthTimeoutMs) || DEFAULT_EXTENSION_AUTH_TIMEOUT_MS);
+    this.maxPendingExtensionSockets = Math.max(
+      1,
+      Math.floor(Number(maxPendingExtensionSockets) || DEFAULT_MAX_PENDING_EXTENSION_SOCKETS)
+    );
 
     this.role = 'idle'; // 'idle' | 'hub' | 'peer' | 'port_occupied'
     this.portOccupiedError = null;
@@ -474,6 +483,7 @@ class BridgeNode {
 
     this.hubServer = null;
     this.activeExtensionWs = null;
+    this.pendingExtensionSockets = new Map();
     this.peers = new Set();
     this.sessionToPeer = new Map();
     this.peerSessions = new Map();
@@ -642,7 +652,31 @@ class BridgeNode {
     }
   }
 
-  _onExtensionSocket(ws) {
+  _rejectPendingExtensionSocket(ws, errorCode, errorMessage, closeReason) {
+    const pending = this.pendingExtensionSockets.get(ws);
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pendingExtensionSockets.delete(ws);
+    }
+    if (errorCode) {
+      try {
+        ws.sendJson({
+          type: 'hub_auth_error',
+          code: errorCode,
+          message: errorMessage || errorCode
+        });
+      } catch (e) {
+        // Ignore send errors on closing socket
+      }
+    }
+    try {
+      ws.close(1008, closeReason || errorMessage || 'Authentication failed');
+    } catch (e) {
+      // Ignore close errors
+    }
+  }
+
+  _promoteExtensionSocket(ws, hubProof) {
     const prev = this.activeExtensionWs;
     // Assign activeExtensionWs BEFORE closing superseded socket (W4 fix)
     this.activeExtensionWs = ws;
@@ -651,15 +685,146 @@ class BridgeNode {
       prev.close(4001, 'Superseded by newer extension connection');
     }
 
-    ws.sendJson({ type: 'hub_hello', protocolVersion: ServerProtocol.PROTOCOL_VERSION });
+    ws.sendJson({
+      type: 'hub_ready',
+      protocolVersion: ServerProtocol.PROTOCOL_VERSION,
+      hubProof
+    });
 
     // Notify local session and every connected peer that extension is online (resets old E2E keys)
     this.localSession.onExtensionOnline();
     for (const peerWs of this.peers) {
       peerWs.sendJson({ type: 'extension_online' });
     }
+  }
+
+  _onExtensionSocket(ws) {
+    if (this.stopping) {
+      ws.terminate();
+      return;
+    }
+
+    // Bound concurrent unauthenticated pending sockets to prevent descriptor exhaustion
+    while (this.pendingExtensionSockets.size >= this.maxPendingExtensionSockets) {
+      const oldestWs = this.pendingExtensionSockets.keys().next().value;
+      if (!oldestWs) break;
+      this._rejectPendingExtensionSocket(
+        oldestWs,
+        'TOO_MANY_PENDING',
+        'Evicted due to too many pending extension connections',
+        'Too many pending extension connections'
+      );
+    }
+
+    const hubNonce = ServerProtocol.generateNonceHex();
+    const timer = setTimeout(() => {
+      if (!this.pendingExtensionSockets.has(ws)) return;
+      this._rejectPendingExtensionSocket(
+        ws,
+        'AUTH_TIMEOUT',
+        'Extension authentication timed out',
+        'Authentication timeout'
+      );
+    }, this.extensionAuthTimeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+
+    this.pendingExtensionSockets.set(ws, { hubNonce, timer });
+
+    ws.sendJson({
+      type: 'hub_hello',
+      protocolVersion: ServerProtocol.PROTOCOL_VERSION,
+      hubNonce
+    });
 
     ws.on('message', raw => {
+      const pending = this.pendingExtensionSockets.get(ws);
+      if (pending) {
+        let msg;
+        try {
+          msg = JSON.parse(String(raw));
+        } catch (e) {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'AUTH_FAILED',
+            'Malformed JSON during extension authentication',
+            'Authentication failed'
+          );
+          return;
+        }
+        if (!msg || typeof msg !== 'object') {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'AUTH_FAILED',
+            'Invalid message during extension authentication',
+            'Authentication failed'
+          );
+          return;
+        }
+        if (msg.type === 'ping') {
+          return;
+        }
+        if (msg.type !== 'ext_auth') {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'AUTH_FAILED',
+            'Extension must authenticate before sending bridge messages',
+            'Authentication required'
+          );
+          return;
+        }
+        if (msg.protocolVersion !== ServerProtocol.PROTOCOL_VERSION) {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'PROTOCOL_MISMATCH',
+            `Unsupported extension protocol version: ${msg.protocolVersion}`,
+            'Protocol mismatch'
+          );
+          return;
+        }
+        if (
+          !this.token ||
+          typeof msg.extNonce !== 'string' ||
+          !msg.extNonce ||
+          typeof msg.extProof !== 'string' ||
+          !msg.extProof
+        ) {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'AUTH_FAILED',
+            'Missing or malformed extension authentication proof',
+            'Authentication failed'
+          );
+          return;
+        }
+        const expectedProof = ServerProtocol.makeHubExtProof(
+          this.token,
+          ServerProtocol.PROTOCOL_VERSION,
+          pending.hubNonce,
+          msg.extNonce
+        );
+        if (!ServerProtocol.timingSafeEqualHex(msg.extProof, expectedProof)) {
+          this._rejectPendingExtensionSocket(
+            ws,
+            'AUTH_FAILED',
+            'Extension authentication failed (token mismatch)',
+            'Authentication failed'
+          );
+          return;
+        }
+
+        clearTimeout(pending.timer);
+        this.pendingExtensionSockets.delete(ws);
+
+        const hubProof = ServerProtocol.makeHubProof(
+          this.token,
+          ServerProtocol.PROTOCOL_VERSION,
+          pending.hubNonce,
+          msg.extNonce
+        );
+        this._promoteExtensionSocket(ws, hubProof);
+        return;
+      }
+
       if (ws !== this.activeExtensionWs) return;
       let msg;
       try {
@@ -671,6 +836,12 @@ class BridgeNode {
     });
 
     ws.on('close', () => {
+      const pending = this.pendingExtensionSockets.get(ws);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.pendingExtensionSockets.delete(ws);
+        return;
+      }
       if (ws !== this.activeExtensionWs) return;
       this.activeExtensionWs = null;
       this._clearPeerRoutes();
@@ -879,6 +1050,12 @@ class BridgeNode {
       const ws = this.peerWs;
       this.peerWs = null;
       ws.terminate();
+    }
+
+    for (const [pendingWs, pending] of Array.from(this.pendingExtensionSockets.entries())) {
+      clearTimeout(pending.timer);
+      this.pendingExtensionSockets.delete(pendingWs);
+      pendingWs.terminate();
     }
 
     if (this.activeExtensionWs) {
