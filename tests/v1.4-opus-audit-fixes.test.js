@@ -525,7 +525,10 @@ describe('v1.4 Opus 5.5 pre-release audit regression suite', () => {
       const pingBefore = await vm1.sandbox.mcpHandlers.ping({});
       assert.equal(pingBefore.allowTabPdf, false, 'ping must report allowTabPdf: false');
 
-      const uiAfter = await vm1.sandbox.handleMessage({ cmd: 'mcp-set-allow-tab-pdf', allowTabPdf: true }, {});
+      const uiAfter = await vm1.sandbox.handleMessage(
+        { cmd: 'mcp-set-allow-tab-pdf', allowTabPdf: true },
+        { id: TEST_EXT_ID, url: `chrome-extension://${TEST_EXT_ID}/app/app.html` }
+      );
       assert.equal(uiAfter.error, undefined, `Expected mcp-set-allow-tab-pdf to succeed, got ${uiAfter.error}`);
       assert.equal(uiAfter.allowTabPdf, true);
       assert.equal(vm1.localData.mcpAllowTabPdf, true);
