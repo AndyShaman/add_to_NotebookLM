@@ -46,50 +46,143 @@ async function fetchTextWithTimeout(url, options = {}, timeout = 30000, onRespon
 
 const NotebookLMAPI = {
   BASE_URL: 'https://notebook.google.com',
+  TOKEN_CACHE_TTL_MS: 10 * 60 * 1000,
   tokens: null,
+  tokenCache: new Map(),
+  inFlightTokenFetches: new Map(),
+  _managedTokenRefs: new WeakSet(),
 
-  // Get authentication tokens from NotebookLM page
-  async getTokens(authuser = 0) {
-    try {
-      const url = authuser > 0
-        ? `${this.BASE_URL}/?authuser=${authuser}&pageId=none`
-        : this.BASE_URL;
+  normalizeAuthuser(authuser = 0) {
+    const parsed = Number(authuser);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
+  },
 
-      // Follow redirects: notebook.google.com answers with a passive SSO bounce
-      // (login?continue=... and back) when the session cookie needs refreshing.
-      // With redirect:'manual' the chain breaks into an opaque empty response.
-      const html = await fetchTextWithTimeout(
-        url,
-        {
-          credentials: 'include',
-          redirect: 'follow'
-        },
-        30000,
-        response => {
-          if (!response.ok) {
-            throw new Error('Failed to fetch NotebookLM page');
-          }
-          // Landing on the sign-in flow means the user really is not logged in
-          if (response.url.includes('accounts.google.com') || response.url.includes('/login')) {
-            throw new Error('Not authorized. Please login to NotebookLM first.');
-          }
-        }
-      );
-
-      // Extract tokens from HTML
-      const bl = this.extractToken('cfb2h', html);
-      const at = this.extractToken('SNlM0e', html);
-
-      if (!bl || !at) {
-        throw new Error('Not authorized. Please login to NotebookLM first.');
+  getCachedTokenEntry(authuser = 0) {
+    const key = this.normalizeAuthuser(authuser);
+    const entry = this.tokenCache.get(key);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+      this.tokenCache.delete(key);
+      if (this.tokens && this.normalizeAuthuser(this.tokens.authuser) === key) {
+        this.tokens = null;
       }
+      return null;
+    }
+    return entry;
+  },
 
-      const tokens = { bl, at, authuser };
-      this.tokens = tokens;
-      return tokens;
-    } catch (error) {
-      console.error('getTokens error:', error);
-      throw new Error('Please login to NotebookLM first');
+  isCachedToken(tokens) {
+    return Boolean(tokens && typeof tokens === 'object' && this._managedTokenRefs.has(tokens));
+  },
+
+  invalidateTokens(authuser = null) {
+    if (authuser === null || authuser === undefined) {
+      this.tokenCache.clear();
+      this.tokens = null;
+      return;
+    }
+    const key = this.normalizeAuthuser(authuser);
+    this.tokenCache.delete(key);
+    if (this.tokens && this.normalizeAuthuser(this.tokens.authuser) === key) {
+      this.tokens = null;
+    }
+  },
+
+  async resolveTokens(tokens = null) {
+    if (tokens) return tokens;
+    if (this.tokens) {
+      if (this.isCachedToken(this.tokens)) {
+        return await this.getTokens(this.tokens.authuser);
+      }
+      return this.tokens;
+    }
+    return await this.getTokens(0);
+  },
+
+  // Get authentication tokens from NotebookLM page (cached in memory per authuser)
+  async getTokens(authuser = 0, options = {}) {
+    const normalizedAuthuser = this.normalizeAuthuser(authuser);
+    const forceRefresh = options?.forceRefresh === true;
+
+    if (!forceRefresh) {
+      const cached = this.getCachedTokenEntry(normalizedAuthuser);
+      if (cached) {
+        this.tokens = cached.tokens;
+        return cached.tokens;
+      }
+      const inFlight = this.inFlightTokenFetches.get(normalizedAuthuser);
+      if (inFlight) {
+        return await inFlight.promise;
+      }
+    } else {
+      this.invalidateTokens(normalizedAuthuser);
+      const inFlight = this.inFlightTokenFetches.get(normalizedAuthuser);
+      if (inFlight && inFlight.isForceRefresh) {
+        return await inFlight.promise;
+      }
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const url = normalizedAuthuser > 0
+          ? `${this.BASE_URL}/?authuser=${normalizedAuthuser}&pageId=none`
+          : this.BASE_URL;
+
+        // Follow redirects: notebook.google.com answers with a passive SSO bounce
+        // (login?continue=... and back) when the session cookie needs refreshing.
+        // With redirect:'manual' the chain breaks into an opaque empty response.
+        const html = await fetchTextWithTimeout(
+          url,
+          {
+            credentials: 'include',
+            redirect: 'follow'
+          },
+          30000,
+          response => {
+            if (!response.ok) {
+              throw new Error('Failed to fetch NotebookLM page');
+            }
+            // Landing on the sign-in flow means the user really is not logged in
+            if (
+              typeof response.url === 'string' &&
+              (response.url.includes('accounts.google.com') || response.url.includes('/login'))
+            ) {
+              throw new Error('Not authorized. Please login to NotebookLM first.');
+            }
+          }
+        );
+
+        // Extract tokens from HTML
+        const bl = this.extractToken('cfb2h', html);
+        const at = this.extractToken('SNlM0e', html);
+
+        if (!bl || !at) {
+          throw new Error('Not authorized. Please login to NotebookLM first.');
+        }
+
+        const tokens = { bl, at, authuser: normalizedAuthuser };
+        this._managedTokenRefs.add(tokens);
+        this.tokenCache.set(normalizedAuthuser, {
+          tokens,
+          expiresAt: Date.now() + this.TOKEN_CACHE_TTL_MS
+        });
+        this.tokens = tokens;
+        return tokens;
+      } catch (error) {
+        console.error('getTokens error:', error);
+        throw new Error('Please login to NotebookLM first');
+      }
+    })();
+
+    const inFlightEntry = { promise: fetchPromise, isForceRefresh: forceRefresh };
+    this.inFlightTokenFetches.set(normalizedAuthuser, inFlightEntry);
+
+    try {
+      return await fetchPromise;
+    } finally {
+      if (this.inFlightTokenFetches.get(normalizedAuthuser) === inFlightEntry) {
+        this.inFlightTokenFetches.delete(normalizedAuthuser);
+      }
     }
   },
 
@@ -256,7 +349,7 @@ const NotebookLMAPI = {
 
   // Full PDF upload orchestrator: register → get URL → upload bytes
   async addPdfSource(notebookId, pdfBase64, filename, tokens = null) {
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const activeTokens = await this.resolveTokens(tokens);
     const binaryStr = atob(pdfBase64);
     const bytes = new Uint8Array(binaryStr.length);
     for (let i = 0; i < binaryStr.length; i++) {
@@ -302,10 +395,39 @@ const NotebookLMAPI = {
     return false;
   },
 
-  // Execute RPC call to NotebookLM
-  async rpc(rpcId, params, sourcePath = '/', tokens = null, timeoutMs = 30000) {
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
+  isAuthRpcErrorFrame(errorFrame) {
+    if (!errorFrame || typeof errorFrame !== 'string') return false;
+    if (/unauthenticated|permission_denied|xsrf|snlm0e|cfb2h|invalid_token|expired|not authorized|please login/i.test(errorFrame)) {
+      return true;
+    }
+    try {
+      const frames = JSON.parse(errorFrame);
+      const first = Array.isArray(frames) ? frames[0] : null;
+      if (Array.isArray(first)) {
+        const code = Number(first[5]);
+        if (code === 400 || code === 401 || code === 403 || code === 16) {
+          return true;
+        }
+      }
+    } catch (e) {
+      // ignore parse errors
+    }
+    return false;
+  },
 
+  isAuthOrStaleTokenError(error) {
+    if (!error) return false;
+    if (error.isAuthError === true) return true;
+    if (error.status === 400 || error.status === 401 || error.status === 403) return true;
+    const msg = typeof error.message === 'string' ? error.message : '';
+    if (/(?:RPC call|Ask request) failed:\s*(400|401|403)\b/.test(msg)) return true;
+    if (/unauthenticated|permission_denied|xsrf|snlm0e|cfb2h|not authorized|please login/i.test(msg)) {
+      return true;
+    }
+    return false;
+  },
+
+  async _sendRpc(rpcId, params, sourcePath, activeTokens, timeoutMs) {
     const url = new URL(`${this.BASE_URL}/_/LabsTailwindUi/data/batchexecute`);
     const reqId = Math.floor(Math.random() * 900000 + 100000).toString();
 
@@ -337,7 +459,17 @@ const NotebookLMAPI = {
       Math.max(1000, Number(timeoutMs) || 30000),
       response => {
         if (!response.ok) {
-          throw new Error(`RPC call failed: ${response.status}`);
+          const err = new Error(`RPC call failed: ${response.status}`);
+          err.status = response.status;
+          throw err;
+        }
+        if (
+          typeof response.url === 'string' &&
+          (response.url.includes('accounts.google.com') || response.url.includes('/login'))
+        ) {
+          const err = new Error('Not authorized. Please login to NotebookLM first.');
+          err.isAuthError = true;
+          throw err;
         }
       }
     );
@@ -345,10 +477,37 @@ const NotebookLMAPI = {
     // batchexecute answers HTTP 200 even when the RPC itself failed
     const rpcError = this.findRpcError(rpcId, text);
     if (rpcError) {
-      throw new Error(rpcError);
+      const err = new Error(rpcError);
+      const errorFrameMatch = rpcError.match(/error frame \((.*)\)$/);
+      if (
+        (errorFrameMatch && this.isAuthRpcErrorFrame(errorFrameMatch[1])) ||
+        (rpcError.includes('no response frame') &&
+          /accounts\.google\.com|ServiceLogin/i.test(text))
+      ) {
+        err.isAuthError = true;
+      }
+      throw err;
     }
 
     return text;
+  },
+
+  // Execute RPC call to NotebookLM
+  async rpc(rpcId, params, sourcePath = '/', tokens = null, timeoutMs = 30000) {
+    const activeTokens = await this.resolveTokens(tokens);
+    const usedCachedToken = this.isCachedToken(activeTokens);
+
+    try {
+      return await this._sendRpc(rpcId, params, sourcePath, activeTokens, timeoutMs);
+    } catch (error) {
+      if (!usedCachedToken || !this.isAuthOrStaleTokenError(error)) {
+        throw error;
+      }
+      const authuser = this.normalizeAuthuser(activeTokens.authuser);
+      this.invalidateTokens(authuser);
+      const freshTokens = await this.getTokens(authuser, { forceRefresh: true });
+      return await this._sendRpc(rpcId, params, sourcePath, freshTokens, timeoutMs);
+    }
   },
 
   // Inspect a batchexecute response for application-level errors.
@@ -506,7 +665,7 @@ const NotebookLMAPI = {
       return { success: true, deletedCount: 0, failedCount: 0 };
     }
 
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const activeTokens = await this.resolveTokens(tokens);
     const BATCH_SIZE = 20;
     let deletedCount = 0;
     let failedCount = 0;
@@ -532,7 +691,7 @@ const NotebookLMAPI = {
 
   // Copy selected sources from one notebook to another
   async copySources(sourceNotebookId, targetNotebookId, sourceIds, tokens = null) {
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const activeTokens = await this.resolveTokens(tokens);
     const notebook = await this.getNotebook(sourceNotebookId, activeTokens);
     const requestedIds = Array.isArray(sourceIds) ? [...new Set(sourceIds)] : [];
     const sourcesById = new Map((notebook.sources || []).map(s => [s.id, s]));
@@ -636,7 +795,7 @@ const NotebookLMAPI = {
 
   // Fetch full chat history with sources & resolved citations
   async getChatHistory(notebookId, tokens = null) {
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
+    const activeTokens = await this.resolveTokens(tokens);
     const notebook = await this.getNotebook(notebookId, activeTokens);
     const sources = notebook.sources || [];
     const sourcesById = Object.fromEntries(sources.map(s => [s.id, s]));
@@ -673,10 +832,62 @@ const NotebookLMAPI = {
     };
   },
 
+  async _sendAskRequest(params, activeTokens) {
+    const url = new URL(
+      `${this.BASE_URL}/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed`
+    );
+    const reqId = Math.floor(Math.random() * 900000 + 100000).toString();
+    url.searchParams.set('bl', activeTokens.bl);
+    url.searchParams.set('_reqid', reqId);
+    url.searchParams.set('rt', 'c');
+    if (activeTokens.authuser > 0) {
+      url.searchParams.set('authuser', activeTokens.authuser);
+    }
+
+    const body = new URLSearchParams({
+      'f.req': JSON.stringify([null, JSON.stringify(params)]),
+      'at': activeTokens.at
+    });
+
+    return await fetchTextWithTimeout(
+      url.toString(),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        credentials: 'include',
+        body: body.toString()
+      },
+      60000,
+      response => {
+        if (!response.ok) {
+          const err = new Error(`Ask request failed: ${response.status}`);
+          err.status = response.status;
+          throw err;
+        }
+        if (
+          typeof response.url === 'string' &&
+          (response.url.includes('accounts.google.com') || response.url.includes('/login'))
+        ) {
+          const err = new Error('Not authorized. Please login to NotebookLM first.');
+          err.isAuthError = true;
+          throw err;
+        }
+      }
+    );
+  },
+
   // Ask a question to the notebook via GenerateFreeFormStreamed
   async askNotebook(notebookId, question, { sourceIds = null, conversationId = null, history = null, tokens = null } = {}) {
-    const activeTokens = tokens || this.tokens || (await this.getTokens());
-    const notebook = await this.getNotebook(notebookId, activeTokens);
+    const initialTokens = await this.resolveTokens(tokens);
+    const usedCachedToken = this.isCachedToken(initialTokens);
+    const authuser = this.normalizeAuthuser(initialTokens.authuser);
+
+    const notebook = await this.getNotebook(notebookId, initialTokens);
+    const cachedAfterGet = usedCachedToken ? this.getCachedTokenEntry(authuser) : null;
+    const activeTokens = cachedAfterGet ? cachedAfterGet.tokens : initialTokens;
+
     const sources = notebook.sources || [];
     const sourcesById = Object.fromEntries(sources.map(s => [s.id, s]));
     if (Array.isArray(sourceIds) && sourceIds.length === 0) {
@@ -694,39 +905,17 @@ const NotebookLMAPI = {
       history
     );
 
-    const url = new URL(
-      `${this.BASE_URL}/_/LabsTailwindUi/data/google.internal.labs.tailwind.orchestration.v1.LabsTailwindOrchestrationService/GenerateFreeFormStreamed`
-    );
-    const reqId = Math.floor(Math.random() * 900000 + 100000).toString();
-    url.searchParams.set('bl', activeTokens.bl);
-    url.searchParams.set('_reqid', reqId);
-    url.searchParams.set('rt', 'c');
-    if (activeTokens.authuser > 0) {
-      url.searchParams.set('authuser', activeTokens.authuser);
-    }
-
-    const body = new URLSearchParams({
-      'f.req': JSON.stringify([null, JSON.stringify(params)]),
-      'at': activeTokens.at
-    });
-
-    const text = await fetchTextWithTimeout(
-      url.toString(),
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded'
-        },
-        credentials: 'include',
-        body: body.toString()
-      },
-      60000,
-      response => {
-        if (!response.ok) {
-          throw new Error(`Ask request failed: ${response.status}`);
-        }
+    let text;
+    try {
+      text = await this._sendAskRequest(params, activeTokens);
+    } catch (error) {
+      if (!usedCachedToken || !this.isAuthOrStaleTokenError(error)) {
+        throw error;
       }
-    );
+      this.invalidateTokens(authuser);
+      const freshTokens = await this.getTokens(authuser, { forceRefresh: true });
+      text = await this._sendAskRequest(params, freshTokens);
+    }
 
     return NotebookLMRPC.parseAskStreamResponse(text, sourcesById);
   }
@@ -2112,7 +2301,10 @@ const mcpHandlers = {
     const localStorage = await chrome.storage.local.get(['mcpAllowDelete', 'mcpAllowTabPdf']);
     let hasSession = false;
     try {
-      await NotebookLMAPI.getTokens(authuser);
+      await NotebookLMAPI.getTokens(
+        authuser,
+        params?.forceRefresh === true ? { forceRefresh: true } : undefined
+      );
       hasSession = true;
     } catch (e) {
       hasSession = false;
