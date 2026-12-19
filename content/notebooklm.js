@@ -21,6 +21,7 @@
   let chatObserver = null;
   let observedChatPanel = null;
   let bootstrapObserver = null;
+  const panelParentObservers = new Map();
   let clickUpdateTimer = null;
   let setupTimer500 = null;
   let setupTimer800 = null;
@@ -1734,6 +1735,57 @@
     }
   }
 
+  function stopPanelParentObservers() {
+    for (const parentObs of panelParentObservers.values()) {
+      clearTimeout(parentObs._timeout);
+      parentObs.disconnect();
+    }
+    panelParentObservers.clear();
+  }
+
+  function syncPanelParentObservers() {
+    const desiredParents = new Set();
+    // Watch every ancestor below <body> so replacing any wrapper (e.g. .panel-container) is noticed
+    for (const panel of [observedSourcePanel, observedChatPanel]) {
+      let ancestor = panel?.parentElement;
+      while (
+        ancestor &&
+        ancestor !== document.body &&
+        ancestor !== document.documentElement
+      ) {
+        if (ancestor.isConnected) {
+          desiredParents.add(ancestor);
+        }
+        ancestor = ancestor.parentElement;
+      }
+    }
+
+    for (const [parent, parentObs] of Array.from(panelParentObservers.entries())) {
+      if (!desiredParents.has(parent) || !parent.isConnected) {
+        clearTimeout(parentObs._timeout);
+        parentObs.disconnect();
+        panelParentObservers.delete(parent);
+      }
+    }
+
+    for (const parent of desiredParents) {
+      if (panelParentObservers.has(parent)) continue;
+      const parentObs = new MutationObserver(() => {
+        clearTimeout(parentObs._timeout);
+        parentObs._timeout = setTimeout(() => {
+          const sourceDetached = observedSourcePanel && !observedSourcePanel.isConnected;
+          const chatDetached = observedChatPanel && !observedChatPanel.isConnected;
+          if (sourceDetached || chatDetached || !observedSourcePanel || !observedChatPanel) {
+            ensurePanelObservers();
+          }
+        }, 150);
+      });
+      // Shallow childList only (no subtree) so streaming/clicks inside panels cause zero callbacks
+      parentObs.observe(parent, { childList: true });
+      panelParentObservers.set(parent, parentObs);
+    }
+  }
+
   function disconnectObservers() {
     if (observer) {
       clearTimeout(observer._timeout);
@@ -1749,6 +1801,7 @@
     }
     observedChatPanel = null;
 
+    stopPanelParentObservers();
     stopBootstrapObserver();
   }
 
@@ -1849,6 +1902,7 @@
     }
     const hasSourcePanel = ensureSourcePanelObserver();
     const hasChatPanel = ensureChatPanelObserver();
+    syncPanelParentObservers();
 
     if (hasSourcePanel && hasChatPanel) {
       stopBootstrapObserver();
@@ -2003,6 +2057,18 @@
     };
 
     window.addEventListener('popstate', scheduleUrlCheck);
+
+    if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+      window.navigation.addEventListener('currententrychange', scheduleUrlCheck);
+    }
+
+    if (chrome?.runtime?.onMessage?.addListener) {
+      chrome.runtime.onMessage.addListener((msg) => {
+        if (msg && msg.cmd === 'nlm-url-changed') {
+          scheduleUrlCheck();
+        }
+      });
+    }
 
     chrome.storage.onChanged.addListener((changes, namespace) => {
       if (namespace !== 'sync') return;

@@ -74,6 +74,7 @@ function loadBackground({ fetchImpl, storageSync = {}, storageLocal = {}, nowFn 
     chrome: {
       runtime: {
         id: 'test-ext-id',
+        getURL: rel => `chrome-extension://test-ext-id/${rel || ''}`,
         onInstalled: { addListener() {} },
         onStartup: { addListener() {} },
         onMessage: { addListener: fn => messageListeners.push(fn) }
@@ -327,16 +328,21 @@ describe('NotebookLMAPI in-memory token caching, deduplication, and single-retry
       }
     });
 
-    const created = await handleMessage({ cmd: 'create-notebook', title: 'My Notebook' }, {});
+    const popupSender = {
+      id: 'test-ext-id',
+      url: 'chrome-extension://test-ext-id/popup/popup.html'
+    };
+
+    const created = await handleMessage({ cmd: 'create-notebook', title: 'My Notebook' }, popupSender);
     assert.equal(created.notebook.id, notebookId);
 
     const added = await handleMessage(
       { cmd: 'add-source', notebookId, url: 'https://example.com' },
-      {}
+      popupSender
     );
     assert.equal(added.success, true);
 
-    const listed = await handleMessage({ cmd: 'list-notebooks' }, {});
+    const listed = await handleMessage({ cmd: 'list-notebooks' }, popupSender);
     assert.equal(listed.notebooks.length, 1);
 
     assert.equal(homepageFetches, 1);

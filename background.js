@@ -51,6 +51,9 @@ const NotebookLMAPI = {
   tokenCache: new Map(),
   inFlightTokenFetches: new Map(),
   _managedTokenRefs: new WeakSet(),
+  // Bumped on invalidation so an older in-flight fetch never writes its tokens back
+  _tokenEpochs: new Map(),
+  _globalTokenEpoch: 0,
 
   normalizeAuthuser(authuser = 0) {
     const parsed = Number(authuser);
@@ -77,11 +80,15 @@ const NotebookLMAPI = {
 
   invalidateTokens(authuser = null) {
     if (authuser === null || authuser === undefined) {
+      this._globalTokenEpoch += 1;
+      this.inFlightTokenFetches.clear();
       this.tokenCache.clear();
       this.tokens = null;
       return;
     }
     const key = this.normalizeAuthuser(authuser);
+    this._tokenEpochs.set(key, (this._tokenEpochs.get(key) || 0) + 1);
+    this.inFlightTokenFetches.delete(key);
     this.tokenCache.delete(key);
     if (this.tokens && this.normalizeAuthuser(this.tokens.authuser) === key) {
       this.tokens = null;
@@ -89,7 +96,12 @@ const NotebookLMAPI = {
   },
 
   async resolveTokens(tokens = null) {
-    if (tokens) return tokens;
+    if (tokens) {
+      if (this.isCachedToken(tokens)) {
+        return await this.getTokens(tokens.authuser);
+      }
+      return tokens;
+    }
     if (this.tokens) {
       if (this.isCachedToken(this.tokens)) {
         return await this.getTokens(this.tokens.authuser);
@@ -115,12 +127,15 @@ const NotebookLMAPI = {
         return await inFlight.promise;
       }
     } else {
-      this.invalidateTokens(normalizedAuthuser);
       const inFlight = this.inFlightTokenFetches.get(normalizedAuthuser);
       if (inFlight && inFlight.isForceRefresh) {
         return await inFlight.promise;
       }
+      this.invalidateTokens(normalizedAuthuser);
     }
+
+    const myGlobalEpoch = this._globalTokenEpoch;
+    const myAuthEpoch = this._tokenEpochs.get(normalizedAuthuser) || 0;
 
     const fetchPromise = (async () => {
       try {
@@ -161,6 +176,13 @@ const NotebookLMAPI = {
         }
 
         const tokens = { bl, at, authuser: normalizedAuthuser };
+        const isCurrent =
+          this._globalTokenEpoch === myGlobalEpoch &&
+          (this._tokenEpochs.get(normalizedAuthuser) || 0) === myAuthEpoch &&
+          this.inFlightTokenFetches.get(normalizedAuthuser) === inFlightEntry;
+        if (!isCurrent) {
+          return tokens;
+        }
         this._managedTokenRefs.add(tokens);
         this.tokenCache.set(normalizedAuthuser, {
           tokens,
@@ -513,6 +535,33 @@ const NotebookLMAPI = {
   // Inspect a batchexecute response for application-level errors.
   // Returns an error message, or null when the response looks valid.
   // Never throws: an unexpected shape degrades to "no error" rather than a false alarm.
+  // The ask stream answers HTTP 200 even when auth failed: look for an auth "er" frame or a login page
+  findStreamAuthError(text) {
+    if (typeof text !== 'string') return null;
+    let hasResponseFrame = false;
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('[[')) continue;
+      let frames;
+      try {
+        frames = JSON.parse(line);
+      } catch (e) {
+        continue;
+      }
+      const first = frames[0];
+      if (!Array.isArray(first)) continue;
+      if (first[0] === 'er' && this.isAuthRpcErrorFrame(line.trim())) {
+        return `Ask request failed: error frame (${line.trim()})`;
+      }
+      if (frames.some(f => Array.isArray(f) && f[0] === 'wrb.fr')) {
+        hasResponseFrame = true;
+      }
+    }
+    if (!hasResponseFrame && /accounts\.google\.com|ServiceLogin/i.test(text)) {
+      return 'Not authorized. Please login to NotebookLM first.';
+    }
+    return null;
+  },
+
   findRpcError(rpcId, text) {
     try {
       let errorFrame = null;
@@ -849,7 +898,7 @@ const NotebookLMAPI = {
       'at': activeTokens.at
     });
 
-    return await fetchTextWithTimeout(
+    const text = await fetchTextWithTimeout(
       url.toString(),
       {
         method: 'POST',
@@ -876,6 +925,15 @@ const NotebookLMAPI = {
         }
       }
     );
+
+    const authError = this.findStreamAuthError(text);
+    if (authError) {
+      const err = new Error(authError);
+      err.isAuthError = true;
+      throw err;
+    }
+
+    return text;
   },
 
   // Ask a question to the notebook via GenerateFreeFormStreamed
@@ -1141,12 +1199,35 @@ function isNotebookLMUrl(url) {
   }
 }
 
+// Notify NotebookLM content script of MAIN-world SPA route changes (isolated world cannot hook page history.pushState)
+if (chrome?.tabs?.onUpdated?.addListener) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (!changeInfo?.url || !isNotebookLMUrl(changeInfo.url)) return;
+    try {
+      const maybePromise = chrome.tabs.sendMessage(tabId, {
+        cmd: 'nlm-url-changed',
+        url: changeInfo.url
+      });
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {});
+      }
+    } catch (e) {
+      // Tab may not have content script attached yet
+    }
+  });
+}
+
 function classifyMessageSender(sender) {
   const runtimeId = chrome?.runtime?.id;
   if (!runtimeId || !sender || typeof sender !== 'object') {
     return 'unauthorized';
   }
   if (sender.id !== runtimeId) {
+    return 'unauthorized';
+  }
+
+  // Subframe senders are never trusted, with or without a tab
+  if (sender.frameId !== undefined && sender.frameId !== 0) {
     return 'unauthorized';
   }
 
@@ -1166,7 +1247,7 @@ function classifyMessageSender(sender) {
   }
 
   // Content script in a top-level NotebookLM tab
-  if (isNotebookLMUrl(sender.url) && (!sender.tab.url || isNotebookLMUrl(sender.tab.url))) {
+  if (isNotebookLMUrl(sender.url) && isNotebookLMUrl(sender.tab.url)) {
     return 'notebooklm-content-script';
   }
 

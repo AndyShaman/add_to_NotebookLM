@@ -513,8 +513,8 @@ describe('v1.4.1 wiring, zero-nag guarantees, and version bump', () => {
     assert.equal(/review-prompt|reviewPrompt/.test(contentJs), false);
   });
 
-  it('manifest.json version is 1.4.1', () => {
+  it('manifest.json version is 1.4.1+', () => {
     const manifest = readJson('manifest.json');
-    assert.equal(manifest.version, '1.4.1');
+    assert.match(manifest.version, /^1\.4\.[1-9]\d*$/);
   });
 });
