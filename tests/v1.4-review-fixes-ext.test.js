@@ -566,7 +566,12 @@ describe('v1.4 Round 1 review regression tests — extension', () => {
 
     await sandbox.handleMessage(
       { cmd: 'list-notebooks' },
-      { tab: { url: 'https://notebook.google.com/u/2/notebook/abc' } }
+      {
+        id: 'test-ext-id',
+        frameId: 0,
+        url: 'https://notebook.google.com/u/2/notebook/abc',
+        tab: { url: 'https://notebook.google.com/u/2/notebook/abc' }
+      }
     );
     assert.deepEqual(capturedAuthusers, [2]);
   });

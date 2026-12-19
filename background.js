@@ -904,9 +904,105 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   return true;
 });
 
+const NOTEBOOKLM_ALLOWED_HOSTS = new Set([
+  'notebook.google.com',
+  'notebooklm.google.com'
+]);
+
+const CONTENT_SCRIPT_ALLOWED_COMMANDS = new Set([
+  'get-chat-history',
+  'list-notebooks',
+  'delete-sources',
+  'copy-sources',
+  'get-copy-plan',
+  'sync-drive-sources',
+  'open-export-preview',
+  'save-chat-as-source'
+]);
+
+function isExtensionPageUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  const runtimeId = chrome?.runtime?.id;
+  if (!runtimeId) return false;
+  const rawPrefix =
+    typeof chrome.runtime?.getURL === 'function'
+      ? chrome.runtime.getURL('')
+      : `chrome-extension://${runtimeId}/`;
+  const extensionOriginPrefix = rawPrefix.endsWith('/') ? rawPrefix : `${rawPrefix}/`;
+  if (!url.startsWith(extensionOriginPrefix)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'chrome-extension:' && parsed.host === runtimeId;
+  } catch {
+    return false;
+  }
+}
+
+function isNotebookLMUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      !parsed.port &&
+      NOTEBOOKLM_ALLOWED_HOSTS.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function classifyMessageSender(sender) {
+  const runtimeId = chrome?.runtime?.id;
+  if (!runtimeId || !sender || typeof sender !== 'object') {
+    return 'unauthorized';
+  }
+  if (sender.id !== runtimeId) {
+    return 'unauthorized';
+  }
+
+  // Privileged non-tab extension context (e.g., popup/popup.html)
+  if (!sender.tab) {
+    return isExtensionPageUrl(sender.url) ? 'extension-page' : 'unauthorized';
+  }
+
+  // Tab-hosted senders must originate from the top-level frame (frameId === 0)
+  if (sender.frameId !== 0) {
+    return 'unauthorized';
+  }
+
+  // Top-level extension page opened in a tab (e.g., app/app.html via chrome.tabs.create)
+  if (isExtensionPageUrl(sender.url) && isExtensionPageUrl(sender.tab.url)) {
+    return 'extension-page';
+  }
+
+  // Content script in a top-level NotebookLM tab
+  if (isNotebookLMUrl(sender.url) && (!sender.tab.url || isNotebookLMUrl(sender.tab.url))) {
+    return 'notebooklm-content-script';
+  }
+
+  return 'unauthorized';
+}
+
+function authorizeMessageSender(cmd, sender) {
+  const role = classifyMessageSender(sender);
+  if (role === 'extension-page') {
+    return { allowed: true, role };
+  }
+  if (role === 'notebooklm-content-script' && CONTENT_SCRIPT_ALLOWED_COMMANDS.has(cmd)) {
+    return { allowed: true, role };
+  }
+  return { allowed: false, role };
+}
+
 // Main message handler
 async function handleMessage(request, sender) {
-  const { cmd, ...params } = request;
+  const { cmd, ...params } = request || {};
+
+  const auth = authorizeMessageSender(cmd, sender);
+  if (!auth.allowed) {
+    return { error: 'Unauthorized sender for command' };
+  }
 
   // Get selected account from storage without clobbering explicit 0
   const storage = await chrome.storage.sync.get(['selectedAccount', 'selected_account']);
