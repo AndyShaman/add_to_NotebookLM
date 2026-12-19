@@ -1193,4 +1193,156 @@ describe('v1.4.2 Round 1 review regression tests', () => {
       'Zero persistent observers on document.body after recovery'
     );
   });
+
+  it('R2-1: concurrent 401 RPCs share a single forceRefresh fetch instead of invalidating each other\'s in-flight refresh', async () => {
+    let homepageFetches = 0;
+    let initialRpcCount = 0;
+    const bothInitialRpcsSent = createDeferred();
+    const rpcA401 = createDeferred();
+    const rpcB401 = createDeferred();
+    const refreshStarted = createDeferred();
+    const refreshDeferred1 = createDeferred();
+
+    const { api } = loadBackgroundR1Harness({
+      fetchImpl: async (url, options = {}) => {
+        if (url === 'https://notebook.google.com') {
+          homepageFetches += 1;
+          if (homepageFetches === 1) {
+            return makeResponse({ text: makeHomepageHtml('bl-v1', 'at-v1') });
+          }
+          if (homepageFetches === 2) {
+            refreshStarted.resolve();
+            return refreshDeferred1.promise;
+          }
+          return makeResponse({
+            text: makeHomepageHtml(`bl-v${homepageFetches}`, `at-v${homepageFetches}`)
+          });
+        }
+
+        const at = new URLSearchParams(options.body).get('at');
+        if (at === 'at-v1') {
+          initialRpcCount += 1;
+          const slot = initialRpcCount;
+          if (initialRpcCount === 2) {
+            bothInitialRpcsSent.resolve();
+          }
+          return slot === 1 ? rpcA401.promise : rpcB401.promise;
+        }
+        return makeResponse({ url, text: makeRpcResponse('wXbhsf', [['ok', at]]) });
+      }
+    });
+
+    const stale = await api.getTokens(0);
+    assert.equal(stale.at, 'at-v1');
+    assert.equal(homepageFetches, 1);
+
+    const rpcA = api.rpc('wXbhsf', [null, 1, null, [2]], '/', stale);
+    const rpcB = api.rpc('wXbhsf', [null, 1, null, [2]], '/', stale);
+    await bothInitialRpcsSent.promise;
+
+    // Resolve rpcA's 401 first so it enters forceRefresh and holds refreshDeferred1 pending
+    rpcA401.resolve(makeResponse({ ok: false, status: 401, url: 'https://notebook.google.com/_/LabsTailwindUi/data/batchexecute', text: 'Unauthorized' }));
+    await refreshStarted.promise;
+    assert.equal(homepageFetches, 2);
+
+    // While refreshDeferred1 is still pending, rpcB also gets 401 and a 3rd caller calls getTokens(0)
+    const pJoin = api.getTokens(0);
+    rpcB401.resolve(makeResponse({ ok: false, status: 401, url: 'https://notebook.google.com/_/LabsTailwindUi/data/batchexecute', text: 'Unauthorized' }));
+    await new Promise(r => setTimeout(r, 0));
+
+    refreshDeferred1.resolve(makeResponse({ text: makeHomepageHtml('bl-v2', 'at-v2') }));
+    const [resA, resB, joined] = await Promise.all([rpcA, rpcB, pJoin]);
+
+    assert.equal(homepageFetches, 2, 'Concurrent 401 RPCs must share 1 forceRefresh fetch instead of triggering a 3rd fetch');
+    assert.equal(resA, makeRpcResponse('wXbhsf', [['ok', 'at-v2']]));
+    assert.equal(resB, makeRpcResponse('wXbhsf', [['ok', 'at-v2']]));
+    assert.equal(joined.at, 'at-v2');
+  });
+
+  it('R2-2: stale getTokens() result completing after forceRefresh or invalidateTokens() still works when passed to rpc()', async () => {
+    // Sub-case A: stale getTokens(0) finishes AFTER forceRefresh
+    {
+      const deferredOld = createDeferred();
+      const deferredFresh = createDeferred();
+      let homepageFetches = 0;
+      const rpcTokensSeen = [];
+
+      const { api } = loadBackgroundR1Harness({
+        fetchImpl: async (url, options = {}) => {
+          if (url === 'https://notebook.google.com') {
+            homepageFetches += 1;
+            if (homepageFetches === 1) return deferredOld.promise;
+            if (homepageFetches === 2) return deferredFresh.promise;
+            return makeResponse({
+              text: makeHomepageHtml(`bl-extra-${homepageFetches}`, `at-extra-${homepageFetches}`)
+            });
+          }
+
+          const at = new URLSearchParams(options.body).get('at');
+          rpcTokensSeen.push(at);
+          if (at === 'at-old') {
+            return makeResponse({ ok: false, status: 401, url, text: 'Unauthorized' });
+          }
+          if (at === 'at-fresh') {
+            return makeResponse({ url, text: makeRpcResponse('wXbhsf', [['ok']]) });
+          }
+          return makeResponse({ ok: false, status: 500, url, text: `Unexpected token ${at}` });
+        }
+      });
+
+      const pOld = api.getTokens(0);
+      const pFresh = api.getTokens(0, { forceRefresh: true });
+      assert.equal(homepageFetches, 2);
+
+      deferredFresh.resolve(makeResponse({ text: makeHomepageHtml('bl-fresh', 'at-fresh') }));
+      const fresh = await pFresh;
+      assert.equal(fresh.at, 'at-fresh');
+
+      deferredOld.resolve(makeResponse({ text: makeHomepageHtml('bl-old', 'at-old') }));
+      const oldResult = await pOld;
+
+      const rpcRes = await api.rpc('wXbhsf', [null, 1, null, [2]], '/', oldResult);
+      assert.equal(rpcRes, makeRpcResponse('wXbhsf', [['ok']]));
+      assert.deepEqual(rpcTokensSeen, ['at-fresh']);
+      assert.equal(homepageFetches, 2, 'Should reuse cached at-fresh without another homepage fetch');
+    }
+
+    // Sub-case B: stale getTokens(0) finishes AFTER invalidateTokens(0) with no newer cached token yet
+    {
+      const deferredStale = createDeferred();
+      let homepageFetches = 0;
+      const rpcTokensSeen = [];
+
+      const { api } = loadBackgroundR1Harness({
+        fetchImpl: async (url, options = {}) => {
+          if (url === 'https://notebook.google.com') {
+            homepageFetches += 1;
+            if (homepageFetches === 1) return deferredStale.promise;
+            return makeResponse({ text: makeHomepageHtml('bl-recovered', 'at-recovered') });
+          }
+
+          const at = new URLSearchParams(options.body).get('at');
+          rpcTokensSeen.push(at);
+          if (at === 'at-stale') {
+            return makeResponse({ ok: false, status: 401, url, text: 'Unauthorized' });
+          }
+          if (at === 'at-recovered') {
+            return makeResponse({ url, text: makeRpcResponse('wXbhsf', [['recovered']]) });
+          }
+          return makeResponse({ ok: false, status: 500, url, text: `Unexpected token ${at}` });
+        }
+      });
+
+      const pStale = api.getTokens(0);
+      api.invalidateTokens(0);
+
+      deferredStale.resolve(makeResponse({ text: makeHomepageHtml('bl-stale', 'at-stale') }));
+      const staleResult = await pStale;
+
+      const rpcRes = await api.rpc('wXbhsf', [null, 1, null, [2]], '/', staleResult);
+      assert.equal(rpcRes, makeRpcResponse('wXbhsf', [['recovered']]));
+      assert.ok(rpcTokensSeen.includes('at-recovered'), 'rpc() must recover using at-recovered');
+      assert.equal(homepageFetches, 2, 'Should perform exactly 1 recovery homepage fetch');
+    }
+  });
 });
