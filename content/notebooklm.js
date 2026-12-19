@@ -19,6 +19,11 @@
   let observer = null;
   let observedSourcePanel = null;
   let chatObserver = null;
+  let observedChatPanel = null;
+  let bootstrapObserver = null;
+  let clickUpdateTimer = null;
+  let setupTimer500 = null;
+  let setupTimer800 = null;
   let activeModalClose = null;
   let currentNotebookId = null;
 
@@ -946,7 +951,11 @@
   // Get selected source IDs from the page (explicit source-ID attributes only, no outerHTML scan)
   function getSelectedSources() {
     const selected = [];
-    const containers = document.querySelectorAll('.single-source-container');
+    const root =
+      (observedSourcePanel && observedSourcePanel.isConnected)
+        ? observedSourcePanel
+        : (document.querySelector('.source-panel') || document);
+    const containers = root.querySelectorAll('.single-source-container');
     const uuidExactRe = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
     containers.forEach(container => {
@@ -1169,7 +1178,9 @@
   function updateButtonVisibility() {
     const notebookId = getNotebookId();
     if (!notebookId) {
-      if (actionCluster) actionCluster.style.display = 'none';
+      if (actionCluster && actionCluster.style.display !== 'none') {
+        actionCluster.style.display = 'none';
+      }
       return;
     }
 
@@ -1182,19 +1193,34 @@
 
     const s = L();
     if (selectedSources.length > 0) {
-      actionCluster.style.display = 'flex';
+      if (actionCluster.style.display !== 'flex') {
+        actionCluster.style.display = 'flex';
+      }
       if (deleteButton) {
-        deleteButton.style.display = isBulkDeleteEnabled ? 'inline-flex' : 'none';
+        const targetDeleteDisplay = isBulkDeleteEnabled ? 'inline-flex' : 'none';
+        if (deleteButton.style.display !== targetDeleteDisplay) {
+          deleteButton.style.display = targetDeleteDisplay;
+        }
         if (!deleteButton.disabled) {
-          deleteButton.textContent = `🗑️ ${s.deleteSelected(selectedSources.length)}`;
+          const targetDeleteText = `🗑️ ${s.deleteSelected(selectedSources.length)}`;
+          if (deleteButton.textContent !== targetDeleteText) {
+            deleteButton.textContent = targetDeleteText;
+          }
         }
       }
       if (copyButton) {
-        copyButton.style.display = 'inline-flex';
-        copyButton.textContent = `📋 ${s.copySelected(selectedSources.length)}`;
+        if (copyButton.style.display !== 'inline-flex') {
+          copyButton.style.display = 'inline-flex';
+        }
+        const targetCopyText = `📋 ${s.copySelected(selectedSources.length)}`;
+        if (copyButton.textContent !== targetCopyText) {
+          copyButton.textContent = targetCopyText;
+        }
       }
     } else {
-      actionCluster.style.display = 'none';
+      if (actionCluster.style.display !== 'none') {
+        actionCluster.style.display = 'none';
+      }
     }
   }
 
@@ -1251,7 +1277,11 @@
     if (!syncButton) return;
     if (syncButton.parentElement && document.contains(syncButton)) return;
 
-    const headings = document.querySelectorAll('h2, h3, [class*="heading"], [class*="title"]');
+    const root =
+      (observedSourcePanel && observedSourcePanel.isConnected)
+        ? observedSourcePanel
+        : (document.querySelector('.source-panel') || document);
+    const headings = root.querySelectorAll('h2, h3, [class*="heading"], [class*="title"]');
     let sourcesHeading = null;
     for (const h of headings) {
       const text = (h.textContent || '').trim().toLowerCase();
@@ -1337,16 +1367,22 @@
 
   function setupSyncButton() {
     if (!isSyncEnabled) {
-      if (syncButton) syncButton.style.display = 'none';
+      if (syncButton && syncButton.style.display !== 'none') {
+        syncButton.style.display = 'none';
+      }
       return;
     }
     const notebookId = getNotebookId();
     if (!notebookId) {
-      if (syncButton) syncButton.style.display = 'none';
+      if (syncButton && syncButton.style.display !== 'none') {
+        syncButton.style.display = 'none';
+      }
       return;
     }
     if (!syncButton) createSyncButton();
-    syncButton.style.display = 'flex';
+    if (syncButton.style.display !== 'flex') {
+      syncButton.style.display = 'flex';
+    }
     insertSyncButton();
   }
 
@@ -1525,7 +1561,11 @@
     ensureStyles();
 
     const s = L();
-    const actionBars = document.querySelectorAll(
+    const root =
+      (observedChatPanel && observedChatPanel.isConnected)
+        ? observedChatPanel
+        : (document.querySelector('.chat-panel, chat-panel') || document);
+    const actionBars = root.querySelectorAll(
       'chat-actions.actions-container, chat-actions .actions-container, .to-user-container .actions-container'
     );
 
@@ -1686,15 +1726,50 @@
   // Observers & SPA Lifecycle
   // ============================================
 
+  function stopBootstrapObserver() {
+    if (bootstrapObserver) {
+      clearTimeout(bootstrapObserver._timeout);
+      bootstrapObserver.disconnect();
+      bootstrapObserver = null;
+    }
+  }
+
+  function disconnectObservers() {
+    if (observer) {
+      clearTimeout(observer._timeout);
+      observer.disconnect();
+      observer = null;
+    }
+    observedSourcePanel = null;
+
+    if (chatObserver) {
+      clearTimeout(chatObserver._timeout);
+      chatObserver.disconnect();
+      chatObserver = null;
+    }
+    observedChatPanel = null;
+
+    stopBootstrapObserver();
+  }
+
   function ensureSourcePanelObserver() {
-    const currentPanel = document.querySelector('.source-panel') || document.body;
+    const currentPanel = document.querySelector('.source-panel');
+    if (!currentPanel) {
+      if (observer) {
+        clearTimeout(observer._timeout);
+        observer.disconnect();
+        observer = null;
+      }
+      observedSourcePanel = null;
+      return false;
+    }
     if (
       observer &&
       observedSourcePanel &&
       observedSourcePanel.isConnected &&
       observedSourcePanel === currentPanel
     ) {
-      return;
+      return true;
     }
     if (observer) {
       clearTimeout(observer._timeout);
@@ -1703,6 +1778,10 @@
     observer = new MutationObserver(() => {
       clearTimeout(observer._timeout);
       observer._timeout = setTimeout(() => {
+        if (!observedSourcePanel || !observedSourcePanel.isConnected) {
+          ensurePanelObservers();
+          return;
+        }
         updateButtonVisibility();
         setupSyncButton();
       }, 150);
@@ -1716,53 +1795,102 @@
     });
     updateButtonVisibility();
     setupSyncButton();
+    return true;
   }
 
-  function startObservers() {
-    if (observer) {
-      clearTimeout(observer._timeout);
-      observer.disconnect();
-      observer = null;
-      observedSourcePanel = null;
+  function ensureChatPanelObserver() {
+    const currentPanel = document.querySelector('.chat-panel, chat-panel');
+    if (!currentPanel) {
+      if (chatObserver) {
+        clearTimeout(chatObserver._timeout);
+        chatObserver.disconnect();
+        chatObserver = null;
+      }
+      observedChatPanel = null;
+      return false;
+    }
+    if (
+      chatObserver &&
+      observedChatPanel &&
+      observedChatPanel.isConnected &&
+      observedChatPanel === currentPanel
+    ) {
+      return true;
     }
     if (chatObserver) {
       clearTimeout(chatObserver._timeout);
       chatObserver.disconnect();
     }
-
-    ensureSourcePanelObserver();
-
     chatObserver = new MutationObserver(() => {
       clearTimeout(chatObserver._timeout);
       chatObserver._timeout = setTimeout(() => {
-        if (actionCluster && !document.body.contains(actionCluster)) {
-          insertActionClusterIntoHeader();
-        }
-        if (
-          !observedSourcePanel ||
-          !observedSourcePanel.isConnected ||
-          (observedSourcePanel === document.body && document.querySelector('.source-panel'))
-        ) {
-          ensureSourcePanelObserver();
+        if (!observedChatPanel || !observedChatPanel.isConnected) {
+          ensurePanelObservers();
+          return;
         }
         injectChatToolbar();
         injectAnswerSaveButtons();
-        setupSyncButton();
       }, 250);
     });
-
-    chatObserver.observe(document.body, {
+    observedChatPanel = currentPanel;
+    chatObserver.observe(observedChatPanel, {
       childList: true,
       subtree: true
     });
+    injectChatToolbar();
+    injectAnswerSaveButtons();
+    return true;
+  }
+
+  function ensurePanelObservers() {
+    if (!getNotebookId()) {
+      disconnectObservers();
+      return;
+    }
+    const hasSourcePanel = ensureSourcePanelObserver();
+    const hasChatPanel = ensureChatPanelObserver();
+
+    if (hasSourcePanel && hasChatPanel) {
+      stopBootstrapObserver();
+      return;
+    }
+
+    if (!bootstrapObserver && document.body) {
+      bootstrapObserver = new MutationObserver(() => {
+        clearTimeout(bootstrapObserver._timeout);
+        bootstrapObserver._timeout = setTimeout(() => {
+          ensurePanelObservers();
+        }, 150);
+      });
+      bootstrapObserver.observe(document.body, {
+        childList: true,
+        subtree: true
+      });
+    }
+  }
+
+  function startObservers() {
+    disconnectObservers();
+    ensurePanelObservers();
   }
 
   function setup() {
     const notebookId = getNotebookId();
 
     if (!notebookId) {
-      if (actionCluster) actionCluster.style.display = 'none';
-      if (syncButton) syncButton.style.display = 'none';
+      disconnectObservers();
+      clearTimeout(clickUpdateTimer);
+      clickUpdateTimer = null;
+      clearTimeout(setupTimer500);
+      setupTimer500 = null;
+      clearTimeout(setupTimer800);
+      setupTimer800 = null;
+      if (actionCluster && actionCluster.style.display !== 'none') {
+        actionCluster.style.display = 'none';
+      }
+      if (syncButton && syncButton.style.display !== 'none') {
+        syncButton.style.display = 'none';
+      }
       const toolbar = document.getElementById('nlm-chat-toolbar');
       if (toolbar) toolbar.remove();
       currentNotebookId = null;
@@ -1773,7 +1901,7 @@
       if (!document.body.contains(actionCluster)) {
         insertActionClusterIntoHeader();
       }
-      ensureSourcePanelObserver();
+      ensurePanelObservers();
       injectChatToolbar();
       injectAnswerSaveButtons();
       setupSyncButton();
@@ -1781,6 +1909,10 @@
     }
 
     currentNotebookId = notebookId;
+    clearTimeout(setupTimer500);
+    setupTimer500 = null;
+    clearTimeout(setupTimer800);
+    setupTimer800 = null;
 
     if (actionCluster) {
       actionCluster.remove();
@@ -1798,13 +1930,15 @@
     createActionButtons();
     startObservers();
 
-    setTimeout(() => {
+    setupTimer500 = setTimeout(() => {
+      setupTimer500 = null;
       updateButtonVisibility();
       injectChatToolbar();
       injectAnswerSaveButtons();
     }, 500);
 
-    setTimeout(() => {
+    setupTimer800 = setTimeout(() => {
+      setupTimer800 = null;
       document.documentElement.setAttribute('data-nlm-sync-setup', 'fired');
       setupSyncButton();
       document.documentElement.setAttribute(
@@ -1812,6 +1946,12 @@
         syncButton ? 'created-' + (syncButton.parentElement?.tagName || 'orphan') : 'null'
       );
     }, 800);
+  }
+
+  function isSourcePanelOrCheckboxTarget(target) {
+    const el = target && typeof target.closest === 'function' ? target : target?.parentElement;
+    if (!el || typeof el.closest !== 'function') return false;
+    return Boolean(el.closest('.source-panel, .single-source-container, mat-checkbox, input[type="checkbox"]'));
   }
 
   async function init() {
@@ -1834,31 +1974,35 @@
       setup();
     }
 
-    // Watch for SPA navigation
+    // Watch for SPA navigation via History API & popstate (debounced)
     let lastUrl = location.href;
-    const urlObserver = new MutationObserver(() => {
-      if (location.href !== lastUrl) {
-        lastUrl = location.href;
-        setTimeout(setup, 500);
-      }
-    });
-    urlObserver.observe(document.body, { childList: true, subtree: true });
+    let urlCheckTimer = null;
+    function scheduleUrlCheck() {
+      clearTimeout(urlCheckTimer);
+      urlCheckTimer = setTimeout(() => {
+        urlCheckTimer = null;
+        if (location.href !== lastUrl) {
+          lastUrl = location.href;
+          setup();
+        }
+      }, 500);
+    }
 
     const originalPushState = history.pushState;
     history.pushState = function() {
-      originalPushState.apply(this, arguments);
-      setTimeout(setup, 500);
+      const result = originalPushState.apply(this, arguments);
+      scheduleUrlCheck();
+      return result;
     };
 
     const originalReplaceState = history.replaceState;
     history.replaceState = function() {
-      originalReplaceState.apply(this, arguments);
-      setTimeout(setup, 500);
+      const result = originalReplaceState.apply(this, arguments);
+      scheduleUrlCheck();
+      return result;
     };
 
-    window.addEventListener('popstate', () => {
-      setTimeout(setup, 500);
-    });
+    window.addEventListener('popstate', scheduleUrlCheck);
 
     chrome.storage.onChanged.addListener((changes, namespace) => {
       if (namespace !== 'sync') return;
@@ -1878,8 +2022,19 @@
       }
     });
 
-    document.addEventListener('click', () => {
-      setTimeout(updateButtonVisibility, 100);
+    document.addEventListener('click', (event) => {
+      if (!getNotebookId()) return;
+      if (!isSourcePanelOrCheckboxTarget(event.target)) return;
+      clearTimeout(clickUpdateTimer);
+      clickUpdateTimer = setTimeout(() => {
+        clickUpdateTimer = null;
+        const sourcePanel = document.querySelector('.source-panel');
+        if (sourcePanel && observedSourcePanel !== sourcePanel) {
+          ensurePanelObservers();
+          return;
+        }
+        updateButtonVisibility();
+      }, 100);
     });
   }
 
