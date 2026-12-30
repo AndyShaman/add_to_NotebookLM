@@ -1446,3 +1446,140 @@ describe('v1.4.4 Round 2 review regression & mutation-killer tests', () => {
     assert.equal(panel.state.closedClicks, 0, 'pre-existing expanded panel must be recognized and left open');
   });
 });
+
+describe('v1.4.4 Round 3 review regression & mutation-killer tests', () => {
+  const TOKENS = { at: 'token-at', bl: 'boq_bl', authuser: 0 };
+  const VIDEO_ID = 'abc12345678';
+  const VIDEO_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+  const OPTS = { tabId: 42, pollIntervalMs: 1, maxWaitMs: 50, deleteRetryDelayMs: 1 };
+  const ACCESS = {
+    videoId: VIDEO_ID,
+    title: 'Public Video',
+    channel: 'Channel',
+    isPrivate: false,
+    isUnlisted: false,
+    isCrawlable: true,
+    matchesTab: true
+  };
+
+  const ytSource = (id, status, extra = {}) => ({
+    id,
+    title: 'Plain Title',
+    type: 'youtube',
+    typeCode: 9,
+    url: null,
+    videoId: VIDEO_ID,
+    status,
+    ...extra
+  });
+  const notebook = sources => ({ id: 'nb-1', title: 'NB', sources });
+  const plain = value => JSON.parse(JSON.stringify(value));
+
+  function setup({ api = {}, opts = OPTS } = {}) {
+    const log = { addUrl: 0, addText: 0, deleted: [], deleteCalls: 0 };
+    const harness = loadBackgroundHarness({
+      apiOverrides: {
+        addSource: async () => {
+          log.addUrl += 1;
+          throw new Error('RPC izAoDd failed: empty payload');
+        },
+        getNotebook: async () => notebook([]),
+        deleteSources: async (_nb, ids) => {
+          log.deleteCalls += 1;
+          log.deleted.push(...ids);
+          return { success: true, deletedCount: ids.length, failedCount: 0 };
+        },
+        addTextSource: async () => {
+          log.addText += 1;
+          return 'ok';
+        },
+        ...api
+      },
+      transcriptOverrides: {
+        getVideoAccessInfo: async () => ACCESS,
+        extractTranscriptFromTab: async () => ({
+          videoId: VIDEO_ID,
+          title: 'Public Video',
+          channel: 'Channel',
+          segments: [{ timestamp: '0:00', text: 'Round 3 transcript' }]
+        })
+      }
+    });
+    const run = () => harness.addSource('nb-1', VIDEO_URL, TOKENS, opts);
+    return { ...harness, log, run };
+  }
+
+  it('R2-P1: non-empty unparsed url stops fallthrough to title', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () =>
+          notebook([
+            ytSource('embed-other', 3, {
+              videoId: null,
+              url: 'https://www.youtube.com/embed/other999999',
+              title: VIDEO_URL
+            }),
+            ytSource('ghost-1', 3)
+          ])
+      }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['ghost-1']);
+  });
+
+  it('R2-P2: malformed rLM1Ne ({ id: null, title: "", sources: [] }) is treated as unknown, not missing', async () => {
+    const { log, run } = setup({
+      api: {
+        addSource: async () => makeWrbResponse('izAoDd', [[]]),
+        getNotebook: async () => ({ id: null, title: '', sources: [] })
+      }
+    });
+    const res = await run();
+    assert.equal(log.addText, 0, 'malformed notebook response must not trigger duplicate transcript upload');
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('R2-Mutation #1: explicit conflicting videoId beats matching url', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () =>
+          notebook([
+            ytSource('vid-beats-url', 3, {
+              videoId: 'other999999',
+              url: VIDEO_URL,
+              title: 'Plain Title'
+            }),
+            ytSource('ghost-1', 3)
+          ])
+      }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['ghost-1']);
+  });
+
+  it('R2-Mutation #2: timeout while source stays PROCESSING (1) does not upload duplicate transcript', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () => notebook([ytSource('slow-1', 1)])
+      },
+      opts: { tabId: 42, pollIntervalMs: 1, maxWaitMs: 15, deleteRetryDelayMs: 1 }
+    });
+    const res = await run();
+    assert.deepEqual(plain(res), { success: true });
+    assert.equal(log.deleteCalls, 0);
+    assert.equal(log.addText, 0);
+  });
+
+  it('R2-Mutation #3: empty addedIds with single matching READY (2) source does not upload duplicate transcript', async () => {
+    const { log, run } = setup({
+      api: {
+        addSource: async () => makeWrbResponse('izAoDd', [[]]),
+        getNotebook: async () => notebook([ytSource('ready-1', 2, { url: VIDEO_URL })])
+      }
+    });
+    const res = await run();
+    assert.deepEqual(plain(res), { success: true });
+    assert.equal(log.deleteCalls, 0);
+    assert.equal(log.addText, 0);
+  });
+});
