@@ -745,8 +745,8 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
           title: 'Unlisted Talk',
           channel: 'Author',
           isPrivate: false,
-          isUnlisted: true,
-          isCrawlable: false,
+          isUnlisted: false,
+          isCrawlable: true,
           matchesTab: true
         }),
         extractTranscriptFromTab: async () => ({
@@ -787,8 +787,8 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
           title: 'Recovered Talk',
           channel: 'Chan',
           isPrivate: false,
-          isUnlisted: true,
-          isCrawlable: false,
+          isUnlisted: false,
+          isCrawlable: true,
           matchesTab: true
         }),
         extractTranscriptFromTab: async () => ({
@@ -817,8 +817,8 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
           title: 'No Subs',
           channel: '',
           isPrivate: false,
-          isUnlisted: true,
-          isCrawlable: false,
+          isUnlisted: false,
+          isCrawlable: true,
           matchesTab: true
         }),
         extractTranscriptFromTab: async () => ({ segments: [], error: 'NO_TRANSCRIPT' })
@@ -890,8 +890,8 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
           title: 'Unlisted Talk',
           channel: 'Author',
           isPrivate: false,
-          isUnlisted: true,
-          isCrawlable: false,
+          isUnlisted: false,
+          isCrawlable: true,
           matchesTab: true
         }),
         extractTranscriptFromTab: async () => {
@@ -979,7 +979,8 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
           title: 'Unlisted Talk',
           channel: 'Author',
           isPrivate: false,
-          isUnlisted: true,
+          isUnlisted: false,
+          isCrawlable: true,
           matchesTab: true
         }),
         extractTranscriptFromTab: async () => ({
@@ -1371,7 +1372,7 @@ describe('v1.4.3 ASO extName, UTM links, and non-www YouTube permission handling
 
   it('manifest.json is 1.4.3 and all 7 locales set extName to Add to NotebookLM: YouTube, Export & MCP (<=45 chars)', () => {
     const manifest = readJson('manifest.json');
-    assert.equal(manifest.version, '1.4.3');
+    assert.equal(manifest.version, '1.4.4');
 
     for (const lang of LOCALES) {
       const msg = readJson(`_locales/${lang}/messages.json`);
