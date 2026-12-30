@@ -1682,6 +1682,9 @@ async function waitForYouTubeSourceOutcome(
         }
       }
     } catch (e) {
+      if (NotebookLMAPI.isAuthOrStaleTokenError(e)) {
+        throw e;
+      }
       // Transient poll error: keep polling until deadline
     }
 
@@ -1691,6 +1694,56 @@ async function waitForYouTubeSourceOutcome(
     }
     await new Promise(resolve => setTimeout(resolve, Math.min(interval, remaining)));
   }
+}
+
+// Poll multiple pending YouTube sources under one shared wall-clock deadline until all settle
+async function waitForYouTubeSourcesOutcome(
+  notebookId,
+  sourceIds,
+  tokens = null,
+  { maxWaitMs = 25000, pollIntervalMs = 1000 } = {}
+) {
+  const pendingIds = new Set((Array.isArray(sourceIds) ? sourceIds : []).filter(Boolean));
+  const readyIds = [];
+  const errorIds = [];
+  if (pendingIds.size === 0) {
+    return { readyIds, errorIds, timedOutIds: [] };
+  }
+
+  const deadline = Date.now() + Math.max(0, Number(maxWaitMs) || 0);
+  const interval = Math.max(1, Number(pollIntervalMs) || 1000);
+  const STATUS = NotebookLMRPC.SOURCE_STATUS || { PROCESSING: 1, READY: 2, ERROR: 3, PREPARING: 5 };
+
+  while (pendingIds.size > 0) {
+    try {
+      const nb = await NotebookLMAPI.getNotebook(notebookId, tokens);
+      const sources = Array.isArray(nb?.sources) ? nb.sources : [];
+      const byId = new Map(sources.filter(s => s && s.id).map(s => [s.id, s]));
+      for (const id of [...pendingIds]) {
+        const src = byId.get(id);
+        if (!src) continue;
+        if (src.status === STATUS.READY) {
+          readyIds.push(id);
+          pendingIds.delete(id);
+        } else if (src.status === STATUS.ERROR && (src.typeCode === 9 || src.type === 'youtube')) {
+          errorIds.push(id);
+          pendingIds.delete(id);
+        }
+      }
+      if (pendingIds.size === 0) break;
+    } catch (e) {
+      if (NotebookLMAPI.isAuthOrStaleTokenError(e)) {
+        throw e;
+      }
+      // Transient poll error: keep polling until deadline
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise(resolve => setTimeout(resolve, Math.min(interval, remaining)));
+  }
+
+  return { readyIds, errorIds, timedOutIds: [...pendingIds] };
 }
 
 // Silently extract and upload a YouTube video's transcript from the open tab
@@ -1726,16 +1779,21 @@ async function addYouTubeTranscriptFallback(notebookId, videoId, tabId, tokens =
 }
 
 // Strictly match a YouTube source in NotebookLM to a specific 11-char videoId
+// Explicit videoId and URL take precedence; title is consulted only when both are absent
 function matchesYouTubeSourceVideoId(src, videoId) {
   if (!src || !videoId) return false;
   if (src.typeCode !== 9 && src.type !== 'youtube') return false;
-  if (src.videoId === videoId) return true;
+  if (typeof src.videoId === 'string' && src.videoId.trim()) {
+    return src.videoId.trim() === videoId;
+  }
   if (typeof YouTubeTranscript !== 'undefined') {
-    if (src.url && YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.url)?.videoId === videoId) {
-      return true;
+    const urlCandidate = src.url ? YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.url) : null;
+    if (urlCandidate?.videoId) {
+      return urlCandidate.videoId === videoId;
     }
-    if (src.title && YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.title)?.videoId === videoId) {
-      return true;
+    const titleCandidate = src.title ? YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.title) : null;
+    if (titleCandidate?.videoId) {
+      return titleCandidate.videoId === videoId;
     }
   }
   return false;
@@ -1791,15 +1849,16 @@ async function reconcileGhostYouTubeStub(
     if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
       throw error;
     }
-    return { action: 'none' };
+    return { action: 'unknown' };
   }
 
   const sources = Array.isArray(nb?.sources) ? nb.sources : [];
   const matching = sources.filter(s => matchesYouTubeSourceVideoId(s, videoId));
   const errorIds = matching.filter(s => s.status === STATUS.ERROR).map(s => s.id);
-  const pending = matching.filter(
-    s => s.status === STATUS.PROCESSING || s.status === STATUS.PREPARING
-  );
+  const pendingIds = matching
+    .filter(s => s.status === STATUS.PROCESSING || s.status === STATUS.PREPARING)
+    .map(s => s.id);
+  const hasReady = matching.some(s => s.status === STATUS.READY);
 
   if (errorIds.length > 0) {
     await deleteSourceIdsWithRetry(notebookId, errorIds, tokens, {
@@ -1807,25 +1866,34 @@ async function reconcileGhostYouTubeStub(
     });
   }
 
-  if (pending.length > 0) {
-    const pollResult = await waitForYouTubeSourceOutcome(notebookId, pending[0].id, tokens, {
+  if (pendingIds.length > 0) {
+    const settled = await waitForYouTubeSourcesOutcome(notebookId, pendingIds, tokens, {
       maxWaitMs,
       pollIntervalMs
     });
-    if (pollResult.outcome === 'error') {
-      await deleteSourceIdsWithRetry(notebookId, [pending[0].id], tokens, {
+    if (settled.errorIds.length > 0) {
+      await deleteSourceIdsWithRetry(notebookId, settled.errorIds, tokens, {
         retryDelayMs: deleteRetryDelayMs
       });
-      return { action: 'fallback' };
     }
-    return { action: 'ready' };
+    if (settled.readyIds.length > 0) {
+      return { action: 'ready' };
+    }
+    if (settled.timedOutIds.length > 0) {
+      return { action: 'timeout' };
+    }
+    return { action: 'fallback' };
   }
 
   if (errorIds.length > 0) {
     return { action: 'fallback' };
   }
 
-  return { action: 'none' };
+  if (hasReady) {
+    return { action: 'ready' };
+  }
+
+  return { action: 'missing' };
 }
 
 // Add single source (with automatic silent transcript fallback for restricted YouTube videos)
@@ -1898,7 +1966,7 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
     }
     try {
       const ghost = await reconcileGhostYouTubeStub(notebookId, ytCandidate.videoId, tokens, pollOpts);
-      if (ghost.action === 'ready') {
+      if (ghost.action === 'ready' || ghost.action === 'timeout') {
         return { success: true };
       }
     } catch (ghostError) {
@@ -1913,7 +1981,7 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
   if (addedIds.length === 0) {
     try {
       const ghost = await reconcileGhostYouTubeStub(notebookId, ytCandidate.videoId, tokens, pollOpts);
-      if (ghost.action === 'fallback') {
+      if (ghost.action === 'fallback' || ghost.action === 'missing') {
         return await runTranscriptFallback();
       }
     } catch (ghostError) {
@@ -1925,10 +1993,18 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
   }
 
   const sourceId = addedIds[0];
-  const pollResult = await waitForYouTubeSourceOutcome(notebookId, sourceId, tokens, {
-    maxWaitMs: pollOpts.maxWaitMs,
-    pollIntervalMs: pollOpts.pollIntervalMs
-  });
+  let pollResult;
+  try {
+    pollResult = await waitForYouTubeSourceOutcome(notebookId, sourceId, tokens, {
+      maxWaitMs: pollOpts.maxWaitMs,
+      pollIntervalMs: pollOpts.pollIntervalMs
+    });
+  } catch (pollError) {
+    if (NotebookLMAPI.isAuthOrStaleTokenError(pollError)) {
+      return { error: pollError.message };
+    }
+    pollResult = { outcome: 'timeout', source: null };
+  }
 
   if (pollResult.outcome === 'error') {
     // Remove the broken YouTube stub before uploading the transcript source
