@@ -1131,6 +1131,49 @@ const reviewPromptController =
     ? ReviewPrompt.createController(chrome.storage.local)
     : null;
 
+// Port-backed guard so closing a popup mid-flight during claimShow or before 2.5s auto-releases the show
+const activeReviewGuards = new Map();
+
+if (chrome.runtime && chrome.runtime.onConnect && typeof chrome.runtime.onConnect.addListener === 'function') {
+  chrome.runtime.onConnect.addListener(port => {
+    if (!port || typeof port.name !== 'string' || !port.name.startsWith('review-prompt-guard:')) {
+      return;
+    }
+    if (classifyMessageSender(port.sender) !== 'extension-page') {
+      try { port.disconnect(); } catch (_) {}
+      return;
+    }
+    const guardId = port.name.slice('review-prompt-guard:'.length);
+    if (!guardId) return;
+
+    const entry = { disconnected: false, confirmed: false, claim: null };
+    activeReviewGuards.set(guardId, entry);
+
+    if (port.onMessage && typeof port.onMessage.addListener === 'function') {
+      port.onMessage.addListener(msg => {
+        if (msg && msg.type === 'confirmed') {
+          entry.confirmed = true;
+          activeReviewGuards.delete(guardId);
+        }
+      });
+    }
+
+    if (port.onDisconnect && typeof port.onDisconnect.addListener === 'function') {
+      port.onDisconnect.addListener(() => {
+        entry.disconnected = true;
+        if (!entry.confirmed && entry.claim && reviewPromptController) {
+          const { claimedAt, previousState } = entry.claim;
+          entry.claim = null;
+          activeReviewGuards.delete(guardId);
+          reviewPromptController.releaseShow(claimedAt, previousState).catch(() => {});
+        } else if (entry.confirmed) {
+          activeReviewGuards.delete(guardId);
+        }
+      });
+    }
+  });
+}
+
 // Record a successful user action for the non-nagging review prompt (non-fatal)
 async function recordReviewSuccess() {
   try {
@@ -1494,7 +1537,25 @@ async function handleMessage(request, sender) {
     case 'review-prompt-claim':
       try {
         if (!reviewPromptController) return { show: false };
-        return await reviewPromptController.claimShow(Date.now());
+        const guardId = typeof params.guardId === 'string' && params.guardId ? params.guardId : null;
+        const guardEntry = guardId ? activeReviewGuards.get(guardId) : null;
+        if (guardEntry && guardEntry.disconnected && !guardEntry.confirmed) {
+          activeReviewGuards.delete(guardId);
+          return { show: false };
+        }
+        const claim = await reviewPromptController.claimShow(Date.now());
+        if (claim && claim.show && guardId) {
+          const latestGuard = activeReviewGuards.get(guardId);
+          if (latestGuard) {
+            if (latestGuard.disconnected && !latestGuard.confirmed) {
+              activeReviewGuards.delete(guardId);
+              await reviewPromptController.releaseShow(claim.claimedAt, claim.previousState);
+              return { show: false };
+            }
+            latestGuard.claim = claim;
+          }
+        }
+        return claim;
       } catch (error) {
         return { show: false, error: error?.message || String(error) };
       }
@@ -1714,15 +1775,15 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
         tokens,
         accessInfo
       );
-      if (rescued && rescued.success) {
-        return rescued;
-      }
+      return rescued && rescued.success
+        ? rescued
+        : { error: rescued?.error || "Couldn't add this video" };
     } catch (fallbackError) {
       if (NotebookLMAPI.isAuthOrStaleTokenError(fallbackError)) {
         return { error: fallbackError.message };
       }
+      return { error: "Couldn't add this video" };
     }
-    return { error: error.message };
   }
 
   const addedIds = NotebookLMRPC.extractAddedSourceIds(addResponse);
@@ -1732,7 +1793,7 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
 
   const sourceId = addedIds[0];
   const pollResult = await waitForYouTubeSourceOutcome(notebookId, sourceId, tokens, {
-    maxWaitMs: options?.maxWaitMs ?? 15000,
+    maxWaitMs: options?.maxWaitMs ?? 25000,
     pollIntervalMs: options?.pollIntervalMs ?? 1000
   });
 
