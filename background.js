@@ -1544,15 +1544,19 @@ async function handleMessage(request, sender) {
           return { show: false };
         }
         const claim = await reviewPromptController.claimShow(Date.now());
-        if (claim && claim.show && guardId) {
-          const latestGuard = activeReviewGuards.get(guardId);
-          if (latestGuard) {
-            if (latestGuard.disconnected && !latestGuard.confirmed) {
-              activeReviewGuards.delete(guardId);
-              await reviewPromptController.releaseShow(claim.claimedAt, claim.previousState);
-              return { show: false };
+        if (guardId) {
+          if (!claim || !claim.show) {
+            activeReviewGuards.delete(guardId);
+          } else {
+            const latestGuard = activeReviewGuards.get(guardId);
+            if (latestGuard) {
+              if (latestGuard.disconnected && !latestGuard.confirmed) {
+                activeReviewGuards.delete(guardId);
+                await reviewPromptController.releaseShow(claim.claimedAt, claim.previousState);
+                return { show: false };
+              }
+              latestGuard.claim = claim;
             }
-            latestGuard.claim = claim;
           }
         }
         return claim;
@@ -1745,28 +1749,7 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
     accessInfo = null;
   }
 
-  // Private videos cannot be fetched by Google's server crawler: upload transcript directly
-  if (accessInfo?.matchesTab && accessInfo.isPrivate === true) {
-    try {
-      return await addYouTubeTranscriptFallback(
-        notebookId,
-        ytCandidate.videoId,
-        tabId,
-        tokens,
-        accessInfo
-      );
-    } catch (error) {
-      return { error: error.message };
-    }
-  }
-
-  let addResponse;
-  try {
-    addResponse = await NotebookLMAPI.addSource(notebookId, url, tokens);
-  } catch (error) {
-    if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
-      return { error: error.message };
-    }
+  const runTranscriptFallback = async () => {
     try {
       const rescued = await addYouTubeTranscriptFallback(
         notebookId,
@@ -1784,6 +1767,21 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
       }
       return { error: "Couldn't add this video" };
     }
+  };
+
+  // Private videos cannot be fetched by Google's server crawler: upload transcript directly
+  if (accessInfo?.matchesTab && accessInfo.isPrivate === true) {
+    return await runTranscriptFallback();
+  }
+
+  let addResponse;
+  try {
+    addResponse = await NotebookLMAPI.addSource(notebookId, url, tokens);
+  } catch (error) {
+    if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
+      return { error: error.message };
+    }
+    return await runTranscriptFallback();
   }
 
   const addedIds = NotebookLMRPC.extractAddedSourceIds(addResponse);
@@ -1804,17 +1802,7 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
     } catch (e) {
       // Best-effort cleanup
     }
-    try {
-      return await addYouTubeTranscriptFallback(
-        notebookId,
-        ytCandidate.videoId,
-        tabId,
-        tokens,
-        accessInfo
-      );
-    } catch (error) {
-      return { error: error.message };
-    }
+    return await runTranscriptFallback();
   }
 
   return { success: true };

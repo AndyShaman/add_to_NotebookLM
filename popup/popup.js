@@ -53,21 +53,25 @@ function clearPendingReviewConfirm({ confirm = false } = {}) {
   }
 }
 
+function releasePendingReviewConfirm() {
+  if (!pendingReviewConfirm) return;
+  const { claimedAt, previousState } = pendingReviewConfirm;
+  clearPendingReviewConfirm({ confirm: false });
+  try {
+    chrome.runtime.sendMessage({
+      cmd: 'review-prompt-release',
+      claimedAt,
+      previousState
+    });
+  } catch (_) {
+    // Non-fatal
+  }
+}
+
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pagehide', () => {
     isPopupClosing = true;
-    if (!pendingReviewConfirm) return;
-    const { claimedAt, previousState } = pendingReviewConfirm;
-    clearPendingReviewConfirm({ confirm: false });
-    try {
-      chrome.runtime.sendMessage({
-        cmd: 'review-prompt-release',
-        claimedAt,
-        previousState
-      });
-    } catch (_) {
-      // Non-fatal on popup close
-    }
+    releasePendingReviewConfirm();
   });
 }
 
@@ -678,6 +682,7 @@ function showSuccessWithActions(
   const addedToText = t('popup_addedTo', 'Added to');
   const openNotebookText = t('popup_openNotebook', 'Open Notebook');
 
+  releasePendingReviewConfirm();
   statusDiv.className = 'status success';
   statusDiv.textContent = '';
 
@@ -854,6 +859,11 @@ async function handleCreateNotebook() {
       Boolean(currentTab?.url?.includes('youtube.com'));
     const emoji = isYouTube ? '📺' : '📔';
 
+    // Request non-www YouTube host permission inside the user click gesture BEFORE async RPCs
+    if (isYouTube && currentTab?.url) {
+      await ensureNonWwwYouTubePermission(currentTab.url);
+    }
+
     // Create notebook
     const createResponse = await sendMessage({
       cmd: 'create-notebook',
@@ -871,9 +881,6 @@ async function handleCreateNotebook() {
     // Add current page to new notebook
     let addFailed = false;
     if (currentTab?.url) {
-      if (isYouTube) {
-        await ensureNonWwwYouTubePermission(currentTab.url);
-      }
       const addResponse = await sendMessage({
         cmd: 'add-source',
         notebookId: notebook.id,
@@ -1026,6 +1033,7 @@ function extractPageLinks() {
 
 // Show status message
 function showStatus(type, message) {
+  releasePendingReviewConfirm();
   statusDiv.className = `status ${type}`;
 
   statusDiv.textContent = '';

@@ -26,12 +26,13 @@ function makeWrbResponse(rpcId, innerObj) {
   return `)]}'\n\n123\n${JSON.stringify(frame)}\n`;
 }
 
-function createMemoryStorage(initial = {}, { delayMs = 0 } = {}) {
+function createMemoryStorage(initial = {}, { delayMs = 0, onGet = null, onSet = null } = {}) {
   const store = { ...initial };
   const tick = () => (delayMs > 0 ? new Promise(r => setTimeout(r, delayMs)) : Promise.resolve());
   return {
     store,
     async get(keys) {
+      if (onGet) await onGet(keys);
       await tick();
       if (keys == null) return { ...store };
       if (typeof keys === 'string') return keys in store ? { [keys]: store[keys] } : {};
@@ -43,6 +44,7 @@ function createMemoryStorage(initial = {}, { delayMs = 0 } = {}) {
       return { ...keys, ...store };
     },
     async set(items) {
+      if (onSet) await onSet(items);
       await tick();
       for (const [k, v] of Object.entries(items)) {
         if (v === undefined) delete store[k];
@@ -60,7 +62,9 @@ function loadBackgroundHarness({
   apiOverrides = {},
   transcriptOverrides = {},
   localStorageInitial = {},
-  storageDelayMs = 0
+  storageDelayMs = 0,
+  onStorageGet = null,
+  onStorageSet = null
 } = {}) {
   const bgSource = readText('background.js');
   const rpc = loadModule('lib/notebooklm-rpc.js');
@@ -68,7 +72,11 @@ function loadBackgroundHarness({
   const ytTranscript = loadModule('lib/youtube-transcript.js');
   const mergedTranscript = Object.assign(Object.create(ytTranscript), transcriptOverrides);
 
-  const localStore = createMemoryStorage(localStorageInitial, { delayMs: storageDelayMs });
+  const localStore = createMemoryStorage(localStorageInitial, {
+    delayMs: storageDelayMs,
+    onGet: onStorageGet,
+    onSet: onStorageSet
+  });
   let messageListener = null;
   let connectListener = null;
 
@@ -155,6 +163,7 @@ function loadBackgroundHarness({
   const NotebookLMAPI = vm.runInContext('NotebookLMAPI', sandbox);
   const addSource = vm.runInContext('addSource', sandbox);
   const handleMessage = vm.runInContext('handleMessage', sandbox);
+  const activeReviewGuards = vm.runInContext('activeReviewGuards', sandbox);
   Object.assign(NotebookLMAPI, apiOverrides);
 
   return {
@@ -162,6 +171,7 @@ function loadBackgroundHarness({
     NotebookLMAPI,
     addSource,
     handleMessage,
+    activeReviewGuards,
     localStore,
     messageListener,
     connectListener
@@ -192,7 +202,7 @@ async function runExtractInFakeYouTubeDom({
     ? {
         click: () => {
           transcriptBtnClicked = true;
-          if (onTranscriptBtnClick) onTranscriptBtnClick();
+          if (onTranscriptBtnClick) onTranscriptBtnClick(fakeWindow);
         }
       }
     : null;
@@ -238,6 +248,7 @@ async function runExtractInFakeYouTubeDom({
           Date,
           Promise,
           Set,
+          Map,
           Array,
           Number,
           Math,
@@ -509,6 +520,71 @@ describe('v1.4.3 YouTubeTranscript pure helpers and DOM behavioral extraction', 
       { timestamp: '0:15', text: 'Legacy caption 2' }
     ]);
   });
+
+  it('P1-2 (R2): already-expanded panel without boundVideoId is NEVER trusted on fast path; stale text is rejected while refreshed text is accepted', async () => {
+    // Case A: expanded panel with missing videoId holds stale Video A text and never updates -> must fail safe (NO_TRANSCRIPT)
+    const staleExpandedPanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED',
+      boundVideoId: null,
+      modernSegments: [{ ts: '0:00', text: 'STALE VIDEO A CONTENT' }]
+    });
+
+    const staleRun = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [staleExpandedPanel]
+    });
+    assert.equal(staleRun.transcriptBtnClicked, true, 'must NOT take fast path when boundVideoId is absent');
+    assert.equal(staleRun.result.error, 'NO_TRANSCRIPT', 'unchanged stale expanded panel without videoId must be rejected');
+    assert.equal(staleRun.result.segments.length, 0);
+
+    // Case B: clicking transcriptBtn refreshes the expanded panel in-place with Video B text -> must succeed
+    const refreshingPanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED',
+      boundVideoId: null,
+      modernSegments: [{ ts: '0:00', text: 'STALE VIDEO A CONTENT' }]
+    });
+    const refreshedRun = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [refreshingPanel],
+      onTranscriptBtnClick: () => {
+        refreshingPanel.state.modernSegments = [{ ts: '0:00', text: 'FRESH VIDEO B TRANSCRIPT' }];
+      }
+    });
+    assert.equal(refreshedRun.transcriptBtnClicked, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(refreshedRun.result.segments)), [
+      { timestamp: '0:00', text: 'FRESH VIDEO B TRANSCRIPT' }
+    ]);
+  });
+
+  it('P1-2 (R2): VIDEO_MISMATCH after SPA navigation does NOT close user-opened transcript panel on the new video', async () => {
+    const newVideoPanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN',
+      boundVideoId: 'videoC99999'
+    });
+
+    const run = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [newVideoPanel],
+      onTranscriptBtnClick: fakeWindow => {
+        // User navigates away to video C and opens transcript panel there
+        fakeWindow.location.search = '?v=videoC99999';
+        newVideoPanel.state.visibility = 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED';
+        newVideoPanel.state.modernSegments = [{ ts: '0:00', text: 'Video C line' }];
+      }
+    });
+
+    assert.equal(run.result.error, 'VIDEO_MISMATCH');
+    assert.equal(newVideoPanel.state.closedClicks, 0, 'finally must NOT close a panel opened on another video');
+  });
 });
 
 describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () => {
@@ -759,6 +835,98 @@ describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () =
     assert.ok(res.error && res.error.includes('401'));
     assert.equal(transcriptCalled, false);
   });
+
+  it('P2 (R2): non-auth addTextSource exceptions are sanitized in both isPrivate and pollResult ERROR branches while auth errors remain intact', async () => {
+    const rawRpcErr = new Error('RPC call failed: 500 Internal izAoDd');
+    const authErr = new Error('RPC call failed: 401');
+    authErr.status = 401;
+    authErr.isAuthError = true;
+
+    // 1. Private branch: non-auth error -> sanitized
+    const { addSource: addPrivateFail } = loadBackgroundHarness({
+      apiOverrides: {
+        addTextSource: async () => { throw rawRpcErr; }
+      },
+      transcriptOverrides: {
+        getVideoAccessInfo: async () => ({
+          videoId: 'priv1234567',
+          title: 'Private Lesson',
+          channel: 'School',
+          isPrivate: true,
+          matchesTab: true
+        }),
+        extractTranscriptFromTab: async () => ({
+          videoId: 'priv1234567',
+          title: 'Private Lesson',
+          channel: 'School',
+          segments: [{ timestamp: '0:00', text: 'Private line' }]
+        })
+      }
+    });
+    const privFailRes = await addPrivateFail('nb-1', 'https://www.youtube.com/watch?v=priv1234567', TOKENS, { tabId: 77 });
+    assert.equal(privFailRes.error, "Couldn't add this video");
+
+    // 2. Private branch: auth error -> preserved
+    const { addSource: addPrivateAuth } = loadBackgroundHarness({
+      apiOverrides: {
+        addTextSource: async () => { throw authErr; }
+      },
+      transcriptOverrides: {
+        getVideoAccessInfo: async () => ({
+          videoId: 'priv1234567',
+          title: 'Private Lesson',
+          channel: 'School',
+          isPrivate: true,
+          matchesTab: true
+        }),
+        extractTranscriptFromTab: async () => ({
+          videoId: 'priv1234567',
+          title: 'Private Lesson',
+          channel: 'School',
+          segments: [{ timestamp: '0:00', text: 'Private line' }]
+        })
+      }
+    });
+    const privAuthRes = await addPrivateAuth('nb-1', 'https://www.youtube.com/watch?v=priv1234567', TOKENS, { tabId: 77 });
+    assert.ok(privAuthRes.error.includes('401'));
+
+    // 3. Poll ERROR fallback branch: non-auth error -> sanitized
+    const sourceUuid = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+    const { addSource: addPollFail } = loadBackgroundHarness({
+      apiOverrides: {
+        addSource: async () => makeWrbResponse('izAoDd', [[[[sourceUuid], 'Unlisted', [null, null, null, null, 9]]]]),
+        getNotebook: async () => ({
+          id: 'nb-1',
+          title: 'NB',
+          sources: [{ id: sourceUuid, title: 'Unlisted', type: 'youtube', typeCode: 9, status: 3 }]
+        }),
+        deleteSources: async () => 'ok',
+        addTextSource: async () => { throw rawRpcErr; }
+      },
+      transcriptOverrides: {
+        getVideoAccessInfo: async () => ({
+          videoId: 'unli1234567',
+          title: 'Unlisted Talk',
+          channel: 'Author',
+          isPrivate: false,
+          isUnlisted: true,
+          matchesTab: true
+        }),
+        extractTranscriptFromTab: async () => ({
+          videoId: 'unli1234567',
+          title: 'Unlisted Talk',
+          channel: 'Author',
+          segments: [{ timestamp: '0:00', text: 'Line 1' }]
+        })
+      }
+    });
+    const pollFailRes = await addPollFail('nb-1', 'https://www.youtube.com/watch?v=unli1234567', TOKENS, {
+      tabId: 42,
+      pollIntervalMs: 1,
+      maxWaitMs: 50
+    });
+    assert.equal(pollFailRes.error, "Couldn't add this video");
+  });
 });
 
 describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 concurrent increment, Mutation #3 pagehide)', () => {
@@ -779,10 +947,19 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
     assert.equal(Number(storage.store.reviewPromptShownCount || 0), 0);
   });
 
-  it('P1-1: background port guard releases claim automatically if popup disconnects mid-flight during claimShow', async () => {
-    const { handleMessage, connectListener, localStore } = loadBackgroundHarness({
+  it('P1-1 (R2): background port guard releases claim if popup disconnects mid-flight INSIDE claimShow storage await, and cleans map on show:false', async () => {
+    let disconnectDuringClaim = null;
+    let getHookFired = false;
+    const { handleMessage, connectListener, localStore, activeReviewGuards } = loadBackgroundHarness({
       localStorageInitial: { importSuccessCount: 5 },
-      storageDelayMs: 15
+      storageDelayMs: 5,
+      onStorageGet: async () => {
+        if (disconnectDuringClaim && !getHookFired) {
+          getHookFired = true;
+          // Fires AFTER handleMessage entered reviewPromptController.claimShow() and awaited storage.local.get
+          disconnectDuringClaim();
+        }
+      }
     });
 
     let disconnectHandler = null;
@@ -795,14 +972,28 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
     };
 
     connectListener(fakePort);
-    const claimPromise = handleMessage({ cmd: 'review-prompt-claim', guardId: 'g1' }, fakePort.sender);
-    // Simulate popup closing immediately while claimShow is still awaiting storage
-    disconnectHandler();
-
-    const claimRes = await claimPromise;
+    disconnectDuringClaim = disconnectHandler;
+    const claimRes = await handleMessage({ cmd: 'review-prompt-claim', guardId: 'g1' }, fakePort.sender);
+    assert.equal(getHookFired, true, 'disconnect must actually fire inside claimShow storage.local.get');
     assert.equal(claimRes.show, false);
     assert.equal(localStore.store.importSuccessCount, 5, 'mid-flight close must restore importSuccessCount');
     assert.equal(Number(localStore.store.reviewPromptShownCount || 0), 0, 'mid-flight close must not burn a show');
+    assert.equal(activeReviewGuards.has('g1'), false, 'guard entry must be cleaned up');
+
+    // Verify show:false cleans up activeReviewGuards immediately (no memory leak)
+    localStore.store.importSuccessCount = 1;
+    const fakePortNoShow = {
+      name: 'review-prompt-guard:g-noshow',
+      sender: fakePort.sender,
+      onMessage: { addListener: () => {} },
+      onDisconnect: { addListener: () => {} },
+      disconnect: () => {}
+    };
+    connectListener(fakePortNoShow);
+    const noShowRes = await handleMessage({ cmd: 'review-prompt-claim', guardId: 'g-noshow' }, fakePort.sender);
+    assert.equal(noShowRes.show, false);
+    assert.equal(activeReviewGuards.has('g-noshow'), false, 'guard entry must be deleted when claim.show is false');
+    localStore.store.importSuccessCount = 5;
 
     // Also verify post-claim disconnect before confirmation auto-releases, whereas confirmed port stays counted
     let msgHandler2 = null;
@@ -819,8 +1010,7 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
     assert.equal(claimRes2.show, true);
     assert.equal(localStore.store.reviewPromptShownCount, 1);
     discHandler2();
-    // Wait for async releaseShow in onDisconnect
-    await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 80));
     assert.equal(localStore.store.importSuccessCount, 5);
     assert.equal(Number(localStore.store.reviewPromptShownCount || 0), 0);
 
@@ -839,19 +1029,21 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
     assert.equal(claimRes3.show, true);
     msgHandler3({ type: 'confirmed' });
     discHandler3();
-    await new Promise(r => setTimeout(r, 100));
+    await new Promise(r => setTimeout(r, 80));
     assert.equal(localStore.store.reviewPromptShownCount, 1);
     assert.equal(localStore.store.importSuccessCount, 0);
   });
 
-  it('Mutation #3: popup.js early pagehide releases unconfirmed claim; clicking Rate/Later or waiting past 2500ms does NOT release', async () => {
+  function createPopupTestHarness({ currentTab = null, permissionsGranted = false } = {}) {
     const popupSource = readText('popup/popup.js');
     const ReviewPrompt = loadModule('lib/review-prompt.js');
 
     const sentMessages = [];
+    const callOrder = [];
     const windowListeners = {};
     const timers = [];
-    const elements = [];
+    const tabsCreated = [];
+    const portEvents = [];
 
     function makeEl(tag) {
       const classes = new Set();
@@ -861,25 +1053,36 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
         tagName: tag.toUpperCase(),
         className: '',
         textContent: '',
+        value: '',
+        disabled: false,
         classList: {
           add: c => classes.add(c),
           remove: c => classes.delete(c),
           contains: c => classes.has(c) || el.className.split(/\s+/).includes(c)
         },
         appendChild: child => { children.push(child); return child; },
-        remove: () => { el.removed = true; },
+        remove: () => {
+          el.removed = true;
+          const idx = children.indexOf(el);
+          if (idx >= 0) children.splice(idx, 1);
+        },
+        focus: () => {},
+        select: () => {},
         addEventListener: (ev, fn) => { listeners[ev] = fn; },
-        querySelector: sel => (sel === '.review-prompt' ? children.find(c => c.className === 'review-prompt') || null : null),
+        querySelector: sel => {
+          if (sel === '.review-prompt') return children.find(c => c.className === 'review-prompt' && !c.removed) || null;
+          return null;
+        },
         _children: children,
         _listeners: listeners
       };
-      elements.push(el);
       return el;
     }
 
     const statusEl = makeEl('div');
     statusEl.className = 'status success';
 
+    const rpcModule = loadModule('lib/notebooklm-rpc.js');
     const ctx = {
       console,
       URL,
@@ -892,6 +1095,7 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
       String,
       Number,
       Boolean,
+      NotebookLMRPC: rpcModule,
       setTimeout: (fn, ms) => {
         const id = timers.length + 1;
         timers.push({ id, fn, ms, cleared: false });
@@ -904,30 +1108,55 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
       window: {
         addEventListener: (ev, fn) => { windowListeners[ev] = fn; },
         I18n: null,
-        NotebookLMRPC: loadModule('lib/notebooklm-rpc.js')
+        NotebookLMRPC: rpcModule
       },
       document: {
-        documentElement: { setAttribute: () => {} },
+        documentElement: { setAttribute: () => {}, removeAttribute: () => {} },
         addEventListener: () => {},
         createElement: tag => makeEl(tag),
+        createTextNode: text => ({ textContent: text }),
         getElementById: () => makeEl('div')
       },
       ReviewPrompt,
       chrome: {
+        permissions: {
+          contains: async opts => {
+            callOrder.push({ op: 'permissions.contains', origins: opts.origins });
+            return permissionsGranted;
+          },
+          request: async opts => {
+            callOrder.push({ op: 'permissions.request', origins: opts.origins });
+            return true;
+          }
+        },
         storage: {
-          sync: { get: async () => ({}) },
+          sync: { get: async () => ({}), set: async () => {} },
           onChanged: { addListener: () => {} }
         },
-        tabs: { create: () => {} },
+        tabs: {
+          create: opts => { tabsCreated.push(opts); }
+        },
         runtime: {
-          connect: () => ({ postMessage: () => {}, disconnect: () => {} }),
+          connect: opts => {
+            const p = {
+              name: opts?.name,
+              postMessage: msg => portEvents.push({ type: 'post', msg }),
+              disconnect: () => portEvents.push({ type: 'disconnect' })
+            };
+            return p;
+          },
           sendMessage: (msg, cb) => {
             sentMessages.push(msg);
+            callOrder.push({ op: `sendMessage:${msg.cmd}`, msg });
             if (typeof cb === 'function') {
               if (msg.cmd === 'review-prompt-claim') {
                 cb({ show: true, claimedAt: 1000, previousState: { importSuccessCount: 5 } });
+              } else if (msg.cmd === 'create-notebook') {
+                cb({ notebook: { id: 'nb-new', name: msg.title, emoji: msg.emoji } });
+              } else if (msg.cmd === 'list-notebooks') {
+                cb({ notebooks: [{ id: 'nb-new', name: 'New NB', emoji: '📺' }] });
               } else {
-                cb({ ok: true });
+                cb({ ok: true, success: true });
               }
             }
           }
@@ -937,28 +1166,120 @@ describe('v1.4.3 ReviewPrompt behavioral fixes (P1-1 mid-flight close, P2-3 conc
     ctx.globalThis = ctx;
     vm.createContext(ctx);
     vm.runInContext(popupSource, ctx, { filename: 'popup/popup.js' });
-    vm.runInContext('statusDiv = __statusEl;', Object.assign(ctx, { __statusEl: statusEl }));
+    vm.runInContext(
+      `statusDiv = __statusEl;
+       notebookSelect = __nbSelect;
+       addBtn = __addBtn;
+       addPdfBtn = __addPdfBtn;
+       parseCommentsBtn = __parseBtn;
+       newNotebookBtn = __newNbBtn;
+       openNotebookBtn = __openNbBtn;
+       newNotebookModal = __modal;
+       newNotebookInput = __modalInput;
+       modalCreate = __modalCreate;
+       currentTab = __currentTab;`,
+      Object.assign(ctx, {
+        __statusEl: statusEl,
+        __nbSelect: Object.assign(makeEl('select'), { value: 'nb-1' }),
+        __addBtn: makeEl('button'),
+        __addPdfBtn: makeEl('button'),
+        __parseBtn: makeEl('button'),
+        __newNbBtn: makeEl('button'),
+        __openNbBtn: makeEl('button'),
+        __modal: makeEl('div'),
+        __modalInput: Object.assign(makeEl('input'), { value: 'My Notebook' }),
+        __modalCreate: makeEl('button'),
+        __currentTab: currentTab
+      })
+    );
+    return { ctx, statusEl, sentMessages, callOrder, windowListeners, timers, tabsCreated, portEvents };
+  }
 
-    await vm.runInContext('maybeShowReviewPrompt()', ctx);
-    assert.ok(windowListeners.pagehide, 'pagehide listener must be registered');
-    // Fire pagehide BEFORE the 2500ms timer fires
-    windowListeners.pagehide();
+  it('Mutation #3 + P2 (R2): popup.js tests early pagehide, Rate click, Later click, 2500ms timer, and showStatus() clearing prompt mid-timer', async () => {
+    // 1. Early pagehide BEFORE 2500ms -> releases
+    const h1 = createPopupTestHarness();
+    await vm.runInContext('maybeShowReviewPrompt()', h1.ctx);
+    h1.windowListeners.pagehide();
+    assert.ok(h1.sentMessages.some(m => m.cmd === 'review-prompt-release' && m.claimedAt === 1000));
 
-    const releaseMsg = sentMessages.find(m => m.cmd === 'review-prompt-release');
-    assert.ok(releaseMsg, 'early pagehide must send review-prompt-release');
-    assert.equal(releaseMsg.claimedAt, 1000);
+    // 2. Clicking Rate -> confirms, sends review-prompt-rate, opens REVIEWS_URL, subsequent pagehide does NOT release
+    const h2 = createPopupTestHarness();
+    await vm.runInContext('maybeShowReviewPrompt()', h2.ctx);
+    const prompt2 = h2.statusEl.querySelector('.review-prompt');
+    const rateBtn = prompt2._children[1]._children[0];
+    await rateBtn._listeners.click();
+    assert.ok(h2.portEvents.some(e => e.type === 'post' && e.msg.type === 'confirmed'));
+    assert.ok(h2.sentMessages.some(m => m.cmd === 'review-prompt-rate'));
+    assert.ok(h2.tabsCreated.some(t => t.url.includes('utm_medium=review_prompt')));
+    h2.windowListeners.pagehide();
+    assert.equal(h2.sentMessages.some(m => m.cmd === 'review-prompt-release'), false, 'Rate click must prevent release on pagehide');
+
+    // 3. Clicking Not now -> confirms, sends review-prompt-dismiss, subsequent pagehide does NOT release
+    const h3 = createPopupTestHarness();
+    await vm.runInContext('maybeShowReviewPrompt()', h3.ctx);
+    const prompt3 = h3.statusEl.querySelector('.review-prompt');
+    const laterBtn = prompt3._children[1]._children[1];
+    await laterBtn._listeners.click();
+    assert.ok(h3.portEvents.some(e => e.type === 'post' && e.msg.type === 'confirmed'));
+    assert.ok(h3.sentMessages.some(m => m.cmd === 'review-prompt-dismiss'));
+    h3.windowListeners.pagehide();
+    assert.equal(h3.sentMessages.some(m => m.cmd === 'review-prompt-release'), false, 'Later click must prevent release on pagehide');
+
+    // 4. Waiting past 2500ms timer -> confirms, subsequent pagehide does NOT release
+    const h4 = createPopupTestHarness();
+    await vm.runInContext('maybeShowReviewPrompt()', h4.ctx);
+    const confirmTimer = h4.timers.find(t => t.ms === 2500);
+    assert.ok(confirmTimer, '2500ms confirmation timer must be scheduled');
+    confirmTimer.fn();
+    assert.ok(h4.portEvents.some(e => e.type === 'post' && e.msg.type === 'confirmed'));
+    h4.windowListeners.pagehide();
+    assert.equal(h4.sentMessages.some(m => m.cmd === 'review-prompt-release'), false, '2500ms timer must prevent release on pagehide');
+
+    // 5. P2 (R2): showStatus() replacing statusDiv within 2500ms cancels timer and releases unconfirmed show immediately
+    const h5 = createPopupTestHarness();
+    await vm.runInContext('maybeShowReviewPrompt()', h5.ctx);
+    const timer5 = h5.timers.find(t => t.ms === 2500);
+    vm.runInContext('showStatus("loading", "Adding to notebook...")', h5.ctx);
+    assert.equal(timer5.cleared, true, 'showStatus must cancel pending 2500ms confirmation timer');
+    assert.ok(h5.sentMessages.some(m => m.cmd === 'review-prompt-release' && m.claimedAt === 1000), 'showStatus must release unconfirmed claim');
+    assert.equal(h5.portEvents.some(e => e.type === 'post' && e.msg.type === 'confirmed'), false, 'disappeared prompt must NOT be confirmed');
+  });
+
+  it('P1-3 + P2 (R2): both handleAddToNotebook and handleCreateNotebook request m.youtube.com permission BEFORE sending RPCs', async () => {
+    const mobileTab = { id: 99, url: 'https://m.youtube.com/watch?v=pTsv_GAPvUw', title: 'Mobile Video' };
+
+    // 1. handleAddToNotebook requests permission BEFORE add-source
+    const hAdd = createPopupTestHarness({ currentTab: mobileTab, permissionsGranted: false });
+    vm.runInContext('youtubePageType = "video"; notebooks = [{ id: "nb-1", name: "NB", emoji: "📓" }];', hAdd.ctx);
+    await vm.runInContext('handleAddToNotebook()', hAdd.ctx);
+    const addOps = hAdd.callOrder.map(x => x.op);
+    const reqIdxAdd = addOps.indexOf('permissions.request');
+    const srcIdxAdd = addOps.indexOf('sendMessage:add-source');
+    assert.ok(reqIdxAdd >= 0, 'handleAddToNotebook must request optional m.youtube.com permission');
+    assert.ok(srcIdxAdd > reqIdxAdd, `permissions.request must run BEFORE add-source, got ${JSON.stringify(addOps)}`);
+
+    // 2. handleCreateNotebook requests permission BEFORE create-notebook AND BEFORE add-source
+    const hCreate = createPopupTestHarness({ currentTab: mobileTab, permissionsGranted: false });
+    vm.runInContext('loadNotebooks = async () => {};', hCreate.ctx);
+    await vm.runInContext('handleCreateNotebook()', hCreate.ctx);
+    const createOps = hCreate.callOrder.map(x => x.op);
+    const reqIdxCreate = createOps.indexOf('permissions.request');
+    const nbIdxCreate = createOps.indexOf('sendMessage:create-notebook');
+    const srcIdxCreate = createOps.indexOf('sendMessage:add-source');
+    assert.ok(reqIdxCreate >= 0, 'handleCreateNotebook must request optional m.youtube.com permission');
+    assert.ok(nbIdxCreate > reqIdxCreate, `permissions.request must run BEFORE create-notebook, got ${JSON.stringify(createOps)}`);
+    assert.ok(srcIdxCreate > nbIdxCreate, `add-source must run after create-notebook, got ${JSON.stringify(createOps)}`);
   });
 });
 
 describe('v1.4.3 ASO extName, UTM links, and non-www YouTube permission handling', () => {
-  it('popup/popup.js passes tabId on both add-source paths, requests optional permission on m.youtube.com, adds NO extra transcript button, and has no 500ms delay', () => {
+  it('popup/popup.js passes tabId on both add-source paths, adds NO extra transcript button, and has no 500ms delay', () => {
     const popupJs = readText('popup/popup.js');
     const popupHtml = readText('popup/popup.html');
 
     assert.equal(/transcript-btn|parse-transcript/i.test(popupHtml), false);
     const addSourceMatches = popupJs.match(/cmd:\s*['"]add-source['"][\s\S]{0,160}tabId:\s*currentTab\.id/g) || [];
     assert.equal(addSourceMatches.length, 2, 'both handleAddToNotebook and handleCreateNotebook must pass tabId');
-    assert.ok(popupJs.includes('ensureNonWwwYouTubePermission'));
     assert.equal(/setTimeout\([\s\S]{0,200}maybeShowReviewPrompt\(\)[\s\S]{0,60},\s*500\)/.test(popupJs), false);
   });
 
