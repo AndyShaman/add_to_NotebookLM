@@ -585,6 +585,76 @@ describe('v1.4.3 YouTubeTranscript pure helpers and DOM behavioral extraction', 
     assert.equal(run.result.error, 'VIDEO_MISMATCH');
     assert.equal(newVideoPanel.state.closedClicks, 0, 'finally must NOT close a panel opened on another video');
   });
+
+  it('P1 (R3): hidden panel with stale Video A text reopened without boundVideoId is rejected until text actually changes', async () => {
+    // Reopening hidden panel with unchanged OLD VIDEO A must be rejected
+    const reopenedStalePanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN',
+      boundVideoId: null,
+      modernSegments: [{ ts: '0:00', text: 'OLD VIDEO A' }]
+    });
+
+    const staleReopen = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [reopenedStalePanel],
+      onTranscriptBtnClick: () => {
+        reopenedStalePanel.state.visibility = 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED';
+        // Still holds OLD VIDEO A (not yet refreshed for video B)
+      }
+    });
+    assert.equal(staleReopen.result.error, 'NO_TRANSCRIPT', 'reopened hidden panel with unchanged old text must be rejected');
+    assert.equal(staleReopen.result.segments.length, 0);
+    assert.equal(reopenedStalePanel.state.closedClicks, 1, 'panel opened by us must still be closed in finally');
+
+    // Reopening hidden panel that replaces OLD VIDEO A with FRESH VIDEO B must succeed
+    const refreshedHiddenPanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN',
+      boundVideoId: null,
+      modernSegments: [{ ts: '0:00', text: 'OLD VIDEO A' }]
+    });
+    const freshReopen = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [refreshedHiddenPanel],
+      onTranscriptBtnClick: () => {
+        refreshedHiddenPanel.state.visibility = 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED';
+        refreshedHiddenPanel.state.modernSegments = [{ ts: '0:00', text: 'FRESH VIDEO B' }];
+      }
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(freshReopen.result.segments)), [
+      { timestamp: '0:00', text: 'FRESH VIDEO B' }
+    ]);
+  });
+
+  it('P2 (R3): pre-existing expanded empty panel without boundVideoId accepts fresh transcript once populated', async () => {
+    const emptyExpandedPanel = makeFakePanel({
+      targetId: 'engagement-panel-searchable-transcript',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED',
+      boundVideoId: null,
+      modernSegments: []
+    });
+
+    const run = await runExtractInFakeYouTubeDom({
+      url: 'https://www.youtube.com/watch?v=videoB12345',
+      targetVideoId: 'videoB12345',
+      flexyVideoId: 'videoB12345',
+      panels: [emptyExpandedPanel],
+      onTranscriptBtnClick: () => {
+        emptyExpandedPanel.state.modernSegments = [{ ts: '0:00', text: 'LOADED VIDEO B' }];
+      }
+    });
+
+    assert.equal(run.transcriptBtnClicked, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(run.result.segments)), [
+      { timestamp: '0:00', text: 'LOADED VIDEO B' }
+    ]);
+    assert.equal(emptyExpandedPanel.state.closedClicks, 0, 'pre-existing expanded panel must not be closed by finally');
+  });
 });
 
 describe('v1.4.3 background.js invisible YouTube transcript auto-fallback', () => {
