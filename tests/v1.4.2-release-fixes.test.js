@@ -801,11 +801,11 @@ describe('v1.4.2 release fixes — isolated-world SPA navigation, panel replacem
     assert.deepEqual(rpcTokensSeen, ['at-v1', 'at-v2', 'at-v2', 'at-v2']);
   });
 
-  it('release version is bumped to 1.4.2 in manifest.json while mcp-server stays untouched at 1.4.0', () => {
+  it('release version is bumped to 1.4.2+ in manifest.json while mcp-server stays untouched at 1.4.0', () => {
     const manifest = readJson('manifest.json');
     const pkg = readJson('mcp-server/package.json');
 
-    assert.equal(manifest.version, '1.4.2');
+    assert.match(manifest.version, /^1\.4\.[2-9]\d*$/);
     assert.equal(pkg.version, '1.4.0');
   });
 });

@@ -34,6 +34,31 @@ let isOperationBusy = false;
 let isParseActive = false;
 let activeParseNotebookId = null;
 let isReviewPromptInFlight = false;
+let pendingReviewConfirm = null;
+const REVIEW_PROMPT_MIN_VISIBLE_MS = 2500;
+
+function clearPendingReviewConfirm() {
+  if (!pendingReviewConfirm) return;
+  clearTimeout(pendingReviewConfirm.timerId);
+  pendingReviewConfirm = null;
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', () => {
+    if (!pendingReviewConfirm) return;
+    const { claimedAt, previousState } = pendingReviewConfirm;
+    clearPendingReviewConfirm();
+    try {
+      chrome.runtime.sendMessage({
+        cmd: 'review-prompt-release',
+        claimedAt,
+        previousState
+      });
+    } catch (_) {
+      // Non-fatal on popup close
+    }
+  });
+}
 
 async function init() {
   // Initialize localization first
@@ -416,15 +441,15 @@ async function handleAddToNotebook() {
         showStatus('error', response.error);
       } else {
         await chrome.storage.sync.set({ lastNotebook: notebookId });
-        const videosAddedText = t('popup_videosAdded', 'videos added!');
-        showStatus('success', `✓ ${videoUrls.length} ${videosAddedText}`);
         await recordImportSuccess();
-
-        setTimeout(() => {
-          const notebook = notebooks.find(n => n.id === notebookId);
+        const notebook = notebooks.find(n => n.id === notebookId);
+        if (notebook) {
           showSuccessWithActions(notebook, videoUrls.length);
-          maybeShowReviewPrompt();
-        }, 500);
+        } else {
+          const videosAddedText = t('popup_videosAdded', 'videos added!');
+          showStatus('success', `✓ ${videoUrls.length} ${videosAddedText}`);
+        }
+        maybeShowReviewPrompt();
       }
     } else {
       // Single URL (video or regular page)
@@ -434,22 +459,23 @@ async function handleAddToNotebook() {
       const response = await sendMessage({
         cmd: 'add-source',
         notebookId: notebookId,
-        url: currentTab.url
+        url: currentTab.url,
+        tabId: currentTab.id
       });
 
       if (response.error) {
         showStatus('error', response.error);
       } else {
         await chrome.storage.sync.set({ lastNotebook: notebookId });
-        const successText = t('popup_success', 'Added successfully!');
-        showStatus('success', `✓ ${successText}`);
         await recordImportSuccess();
-
-        setTimeout(() => {
-          const notebook = notebooks.find(n => n.id === notebookId);
+        const notebook = notebooks.find(n => n.id === notebookId);
+        if (notebook) {
           showSuccessWithActions(notebook);
-          maybeShowReviewPrompt();
-        }, 500);
+        } else {
+          const successText = t('popup_success', 'Added successfully!');
+          showStatus('success', `✓ ${successText}`);
+        }
+        maybeShowReviewPrompt();
       }
     }
   } catch (error) {
@@ -482,14 +508,14 @@ async function handleAddAsPdf() {
       showStatus('error', t('popup_pdfError', 'Cannot capture this page as PDF'));
     } else {
       await chrome.storage.sync.set({ lastNotebook: notebookId });
-      showStatus('success', `✓ ${t('popup_pdfSuccess', 'Page added as PDF!')}`);
       await recordImportSuccess();
-
-      setTimeout(() => {
-        const notebook = notebooks.find(n => n.id === notebookId);
-        if (notebook) showSuccessWithActions(notebook);
-        maybeShowReviewPrompt();
-      }, 500);
+      const notebook = notebooks.find(n => n.id === notebookId);
+      if (notebook) {
+        showSuccessWithActions(notebook);
+      } else {
+        showStatus('success', `✓ ${t('popup_pdfSuccess', 'Page added as PDF!')}`);
+      }
+      maybeShowReviewPrompt();
     }
   } catch (error) {
     showStatus('error', t('popup_pdfError', 'Cannot capture this page as PDF'));
@@ -693,6 +719,7 @@ async function maybeShowReviewPrompt() {
     rateBtn.className = 'btn btn-secondary';
     rateBtn.textContent = t('review_rate', 'Rate it ★');
     rateBtn.addEventListener('click', async () => {
+      clearPendingReviewConfirm();
       promptDiv.remove();
       try {
         await sendMessage({ cmd: 'review-prompt-rate' });
@@ -706,6 +733,7 @@ async function maybeShowReviewPrompt() {
     laterBtn.className = 'review-later';
     laterBtn.textContent = t('review_later', 'Not now');
     laterBtn.addEventListener('click', async () => {
+      clearPendingReviewConfirm();
       promptDiv.remove();
       try {
         await sendMessage({ cmd: 'review-prompt-dismiss' });
@@ -719,6 +747,16 @@ async function maybeShowReviewPrompt() {
     promptDiv.appendChild(textDiv);
     promptDiv.appendChild(actionsDiv);
     statusDiv.appendChild(promptDiv);
+
+    // Only count the show if the user actually keeps the popup open long enough to see it
+    clearPendingReviewConfirm();
+    pendingReviewConfirm = {
+      claimedAt: claim.claimedAt,
+      previousState: claim.previousState,
+      timerId: setTimeout(() => {
+        pendingReviewConfirm = null;
+      }, REVIEW_PROMPT_MIN_VISIBLE_MS)
+    };
   } catch (_) {
     // Non-fatal: messaging/storage errors must never break the popup
   } finally {
@@ -779,7 +817,8 @@ async function handleCreateNotebook() {
       const addResponse = await sendMessage({
         cmd: 'add-source',
         notebookId: notebook.id,
-        url: currentTab.url
+        url: currentTab.url,
+        tabId: currentTab.id
       });
       addFailed = !!addResponse?.error;
     }

@@ -4,6 +4,7 @@
 importScripts(
   'lib/youtube-comments-api.js',
   'lib/comments-to-md.js',
+  'lib/youtube-transcript.js',
   'lib/notebooklm-rpc.js',
   'lib/notebooklm-export.js',
   'lib/mcp-protocol.js',
@@ -1353,7 +1354,9 @@ async function handleMessage(request, sender) {
       return await createNotebook(params.title, params.emoji, tokens);
 
     case 'add-source':
-      return await addSource(params.notebookId, params.url, tokens);
+      return await addSource(params.notebookId, params.url, tokens, {
+        tabId: Number.isInteger(params.tabId) ? params.tabId : null
+      });
 
     case 'add-sources':
       return await addSources(params.notebookId, params.urls, tokens);
@@ -1588,14 +1591,172 @@ async function createNotebook(title, emoji = '📔', tokens = null) {
   }
 }
 
-// Add single source
-async function addSource(notebookId, url, tokens = null) {
+// Wait until a newly added YouTube source leaves PROCESSING/PREPARING or deadline expires
+async function waitForYouTubeSourceOutcome(
+  notebookId,
+  sourceId,
+  tokens = null,
+  { maxWaitMs = 15000, pollIntervalMs = 1000 } = {}
+) {
+  const deadline = Date.now() + Math.max(0, Number(maxWaitMs) || 0);
+  const interval = Math.max(1, Number(pollIntervalMs) || 1000);
+  const STATUS = NotebookLMRPC.SOURCE_STATUS || { PROCESSING: 1, READY: 2, ERROR: 3, PREPARING: 5 };
+
+  while (true) {
+    try {
+      const nb = await NotebookLMAPI.getNotebook(notebookId, tokens);
+      const src = nb && Array.isArray(nb.sources)
+        ? nb.sources.find(s => s && s.id === sourceId)
+        : null;
+      if (src) {
+        if (src.status === STATUS.READY) {
+          return { outcome: 'ready', source: src };
+        }
+        if (src.status === STATUS.ERROR && (src.typeCode === 9 || src.type === 'youtube')) {
+          return { outcome: 'error', source: src };
+        }
+      }
+    } catch (e) {
+      // Transient poll error: keep polling until deadline
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return { outcome: 'timeout', source: null };
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(interval, remaining)));
+  }
+}
+
+// Silently extract and upload a YouTube video's transcript from the open tab
+async function addYouTubeTranscriptFallback(notebookId, videoId, tabId, tokens = null, accessInfo = null) {
+  if (typeof YouTubeTranscript === 'undefined' || !tabId || !videoId) {
+    return { error: "Couldn't add this video" };
+  }
+
+  const extracted = await YouTubeTranscript.extractTranscriptFromTab(tabId, videoId);
+  const normalized = YouTubeTranscript.normalizeSegments(extracted?.segments);
+  if (normalized.length === 0) {
+    return { error: "Couldn't add this video" };
+  }
+
+  const parts = YouTubeTranscript.formatTranscriptParts(
+    {
+      videoId,
+      title: extracted?.title || accessInfo?.title || '',
+      channel: extracted?.channel || accessInfo?.channel || '',
+      url: `https://www.youtube.com/watch?v=${videoId}`
+    },
+    normalized
+  );
+
+  if (parts.length === 0) {
+    return { error: "Couldn't add this video" };
+  }
+
+  for (const part of parts) {
+    await NotebookLMAPI.addTextSource(notebookId, part.text, part.title, tokens);
+  }
+  return { success: true };
+}
+
+// Add single source (with automatic silent transcript fallback for restricted YouTube videos)
+async function addSource(notebookId, url, tokens = null, options = {}) {
+  const tabId = Number.isInteger(options?.tabId) ? options.tabId : null;
+  const ytCandidate =
+    tabId && typeof YouTubeTranscript !== 'undefined'
+      ? YouTubeTranscript.isTranscriptFallbackCandidateUrl(url)
+      : null;
+
+  if (!ytCandidate) {
+    try {
+      await NotebookLMAPI.addSource(notebookId, url, tokens);
+      return { success: true };
+    } catch (error) {
+      return { error: error.message };
+    }
+  }
+
+  let accessInfo = null;
   try {
-    await NotebookLMAPI.addSource(notebookId, url, tokens);
-    return { success: true };
+    accessInfo = await YouTubeTranscript.getVideoAccessInfo(tabId, ytCandidate.videoId);
+  } catch (e) {
+    accessInfo = null;
+  }
+
+  // Private videos cannot be fetched by Google's server crawler: upload transcript directly
+  if (accessInfo?.matchesTab && accessInfo.isPrivate === true) {
+    try {
+      return await addYouTubeTranscriptFallback(
+        notebookId,
+        ytCandidate.videoId,
+        tabId,
+        tokens,
+        accessInfo
+      );
+    } catch (error) {
+      return { error: error.message };
+    }
+  }
+
+  let addResponse;
+  try {
+    addResponse = await NotebookLMAPI.addSource(notebookId, url, tokens);
   } catch (error) {
+    if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
+      return { error: error.message };
+    }
+    try {
+      const rescued = await addYouTubeTranscriptFallback(
+        notebookId,
+        ytCandidate.videoId,
+        tabId,
+        tokens,
+        accessInfo
+      );
+      if (rescued && rescued.success) {
+        return rescued;
+      }
+    } catch (fallbackError) {
+      if (NotebookLMAPI.isAuthOrStaleTokenError(fallbackError)) {
+        return { error: fallbackError.message };
+      }
+    }
     return { error: error.message };
   }
+
+  const addedIds = NotebookLMRPC.extractAddedSourceIds(addResponse);
+  if (addedIds.length === 0) {
+    return { success: true };
+  }
+
+  const sourceId = addedIds[0];
+  const pollResult = await waitForYouTubeSourceOutcome(notebookId, sourceId, tokens, {
+    maxWaitMs: options?.maxWaitMs ?? 15000,
+    pollIntervalMs: options?.pollIntervalMs ?? 1000
+  });
+
+  if (pollResult.outcome === 'error') {
+    // Remove the broken YouTube stub before uploading the transcript source
+    try {
+      await NotebookLMAPI.deleteSources(notebookId, [sourceId], tokens);
+    } catch (e) {
+      // Best-effort cleanup
+    }
+    try {
+      return await addYouTubeTranscriptFallback(
+        notebookId,
+        ytCandidate.videoId,
+        tabId,
+        tokens,
+        accessInfo
+      );
+    } catch (error) {
+      return { error: error.message };
+    }
+  }
+
+  return { success: true };
 }
 
 // Add multiple sources

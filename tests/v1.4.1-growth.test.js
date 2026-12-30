@@ -134,7 +134,8 @@ describe('v1.4.1 locales and i18n checks', () => {
       const extDesc = messages.extDescription.message;
 
       assert.ok(extName.includes('NotebookLM'), `${lang} extName must include NotebookLM`);
-      assert.ok(extName.includes('Gemini Notebook'), `${lang} extName must include Gemini Notebook`);
+      assert.ok(extName.includes('YouTube'), `${lang} extName must include YouTube`);
+      assert.ok(extName.includes('MCP'), `${lang} extName must include MCP`);
       assert.ok(extName.length <= 45, `${lang} extName length (${extName.length}) must be <= 45`);
 
       assert.ok(extDesc.includes('NotebookLM'), `${lang} extDescription must include NotebookLM`);

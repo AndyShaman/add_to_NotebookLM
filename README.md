@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromewebstore.google.com/detail/add-to-notebooklm/pdkgjccfmjghjelcogecndopngnjhope"><img src="https://img.shields.io/chrome-web-store/v/pdkgjccfmjghjelcogecndopngnjhope?style=for-the-badge&logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store"></a>
+  <a href="https://chromewebstore.google.com/detail/pdkgjccfmjghjelcogecndopngnjhope?utm_source=github&utm_medium=readme&utm_campaign=badge"><img src="https://img.shields.io/chrome-web-store/v/pdkgjccfmjghjelcogecndopngnjhope?style=for-the-badge&logo=googlechrome&logoColor=white&label=Chrome%20Web%20Store&color=4285F4" alt="Chrome Web Store"></a>
   &nbsp;
   <a href="https://www.npmjs.com/package/add-to-notebooklm-mcp"><img src="https://img.shields.io/npm/v/add-to-notebooklm-mcp?style=for-the-badge&logo=npm&logoColor=white&label=MCP%20Server&color=CB3837" alt="npm add-to-notebooklm-mcp"></a>
   &nbsp;
@@ -78,7 +78,7 @@ Add to NotebookLM · Gemini Notebook is a free Chrome extension for Google Gemin
 
 ## Install
 
-**From the Chrome Web Store (recommended):** [Add to NotebookLM](https://chromewebstore.google.com/detail/add-to-notebooklm/pdkgjccfmjghjelcogecndopngnjhope). It installs in one click and updates automatically.
+**From the Chrome Web Store (recommended):** [Add to NotebookLM](https://chromewebstore.google.com/detail/pdkgjccfmjghjelcogecndopngnjhope?utm_source=github&utm_medium=readme&utm_campaign=install_en). It installs in one click and updates automatically.
 
 **Manually (for development):**
 
@@ -213,7 +213,7 @@ Add to NotebookLM · Gemini Notebook — бесплатное Chrome-расши�
 
 ### Установка
 
-**Из Chrome Web Store (рекомендуется):** [Add to NotebookLM](https://chromewebstore.google.com/detail/add-to-notebooklm/pdkgjccfmjghjelcogecndopngnjhope) — установка в один клик, обновления автоматически.
+**Из Chrome Web Store (рекомендуется):** [Add to NotebookLM](https://chromewebstore.google.com/detail/pdkgjccfmjghjelcogecndopngnjhope?utm_source=github&utm_medium=readme&utm_campaign=install_ru) — установка в один клик, обновления автоматически.
 
 **Вручную (для разработки):**
 

@@ -23,14 +23,15 @@ describe('v1.4 extension static, i18n, and hygiene checks', () => {
     assert.deepEqual(enKeys, ruKeys);
   });
 
-  it('extName and extDescription include NotebookLM + Gemini Notebook within CWS length limits', () => {
+  it('extName and extDescription include core keywords within CWS length limits', () => {
     for (const locale of ['en', 'ru']) {
       const messages = readJson(`_locales/${locale}/messages.json`);
       const extName = messages.extName.message;
       const extDesc = messages.extDescription.message;
 
       assert.match(extName, /NotebookLM/, `${locale} extName must include NotebookLM`);
-      assert.match(extName, /Gemini Notebook/, `${locale} extName must include Gemini Notebook`);
+      assert.match(extName, /YouTube/, `${locale} extName must include YouTube`);
+      assert.match(extName, /MCP/, `${locale} extName must include MCP`);
       assert.ok(extName.length <= 45, `${locale} extName length (${extName.length}) must be <= 45`);
 
       assert.match(extDesc, /NotebookLM/, `${locale} extDescription must include NotebookLM`);
