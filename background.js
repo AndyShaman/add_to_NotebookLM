@@ -1725,6 +1725,109 @@ async function addYouTubeTranscriptFallback(notebookId, videoId, tabId, tokens =
   return { success: true };
 }
 
+// Strictly match a YouTube source in NotebookLM to a specific 11-char videoId
+function matchesYouTubeSourceVideoId(src, videoId) {
+  if (!src || !videoId) return false;
+  if (src.typeCode !== 9 && src.type !== 'youtube') return false;
+  if (src.videoId === videoId) return true;
+  if (typeof YouTubeTranscript !== 'undefined') {
+    if (src.url && YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.url)?.videoId === videoId) {
+      return true;
+    }
+    if (src.title && YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.title)?.videoId === videoId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Delete broken YouTube stub IDs with one retry when deleteSources reports partial failure or throws
+async function deleteSourceIdsWithRetry(notebookId, sourceIds, tokens = null, { retryDelayMs = 500 } = {}) {
+  const uniqueIds = [...new Set((Array.isArray(sourceIds) ? sourceIds : []).filter(Boolean))];
+  if (uniqueIds.length === 0) return;
+
+  const tryDelete = async () => {
+    const res = await NotebookLMAPI.deleteSources(notebookId, uniqueIds, tokens);
+    const failed =
+      res &&
+      (res.success === false ||
+        Number(res.failedCount) > 0 ||
+        Number(res.failed) > 0);
+    return !failed;
+  };
+
+  let ok = false;
+  try {
+    ok = await tryDelete();
+  } catch (e) {
+    ok = false;
+  }
+
+  if (!ok) {
+    const delay = Math.max(0, Number(retryDelayMs) || 0);
+    if (delay > 0) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    try {
+      await tryDelete();
+    } catch (e) {
+      // Best-effort cleanup
+    }
+  }
+}
+
+// Inspect notebook for ghost YouTube stubs created even when izAoDd threw empty payload or returned no IDs
+async function reconcileGhostYouTubeStub(
+  notebookId,
+  videoId,
+  tokens = null,
+  { maxWaitMs = 25000, pollIntervalMs = 1000, deleteRetryDelayMs = 500 } = {}
+) {
+  const STATUS = NotebookLMRPC.SOURCE_STATUS || { PROCESSING: 1, READY: 2, ERROR: 3, PREPARING: 5 };
+  let nb;
+  try {
+    nb = await NotebookLMAPI.getNotebook(notebookId, tokens);
+  } catch (error) {
+    if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
+      throw error;
+    }
+    return { action: 'none' };
+  }
+
+  const sources = Array.isArray(nb?.sources) ? nb.sources : [];
+  const matching = sources.filter(s => matchesYouTubeSourceVideoId(s, videoId));
+  const errorIds = matching.filter(s => s.status === STATUS.ERROR).map(s => s.id);
+  const pending = matching.filter(
+    s => s.status === STATUS.PROCESSING || s.status === STATUS.PREPARING
+  );
+
+  if (errorIds.length > 0) {
+    await deleteSourceIdsWithRetry(notebookId, errorIds, tokens, {
+      retryDelayMs: deleteRetryDelayMs
+    });
+  }
+
+  if (pending.length > 0) {
+    const pollResult = await waitForYouTubeSourceOutcome(notebookId, pending[0].id, tokens, {
+      maxWaitMs,
+      pollIntervalMs
+    });
+    if (pollResult.outcome === 'error') {
+      await deleteSourceIdsWithRetry(notebookId, [pending[0].id], tokens, {
+        retryDelayMs: deleteRetryDelayMs
+      });
+      return { action: 'fallback' };
+    }
+    return { action: 'ready' };
+  }
+
+  if (errorIds.length > 0) {
+    return { action: 'fallback' };
+  }
+
+  return { action: 'none' };
+}
+
 // Add single source (with automatic silent transcript fallback for restricted YouTube videos)
 async function addSource(notebookId, url, tokens = null, options = {}) {
   const tabId = Number.isInteger(options?.tabId) ? options.tabId : null;
@@ -1769,10 +1872,22 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
     }
   };
 
-  // Private videos cannot be fetched by Google's server crawler: upload transcript directly
-  if (accessInfo?.matchesTab && accessInfo.isPrivate === true) {
+  // Private, unlisted, or non-crawlable videos cannot be fetched by Google's server crawler:
+  // upload transcript directly without ever creating a broken YouTube stub in NotebookLM
+  if (
+    accessInfo?.matchesTab &&
+    (accessInfo.isPrivate === true ||
+      accessInfo.isUnlisted === true ||
+      accessInfo.isCrawlable === false)
+  ) {
     return await runTranscriptFallback();
   }
+
+  const pollOpts = {
+    maxWaitMs: options?.maxWaitMs ?? 25000,
+    pollIntervalMs: options?.pollIntervalMs ?? 1000,
+    deleteRetryDelayMs: options?.deleteRetryDelayMs ?? 500
+  };
 
   let addResponse;
   try {
@@ -1781,27 +1896,45 @@ async function addSource(notebookId, url, tokens = null, options = {}) {
     if (NotebookLMAPI.isAuthOrStaleTokenError(error)) {
       return { error: error.message };
     }
+    try {
+      const ghost = await reconcileGhostYouTubeStub(notebookId, ytCandidate.videoId, tokens, pollOpts);
+      if (ghost.action === 'ready') {
+        return { success: true };
+      }
+    } catch (ghostError) {
+      if (NotebookLMAPI.isAuthOrStaleTokenError(ghostError)) {
+        return { error: ghostError.message };
+      }
+    }
     return await runTranscriptFallback();
   }
 
   const addedIds = NotebookLMRPC.extractAddedSourceIds(addResponse);
   if (addedIds.length === 0) {
+    try {
+      const ghost = await reconcileGhostYouTubeStub(notebookId, ytCandidate.videoId, tokens, pollOpts);
+      if (ghost.action === 'fallback') {
+        return await runTranscriptFallback();
+      }
+    } catch (ghostError) {
+      if (NotebookLMAPI.isAuthOrStaleTokenError(ghostError)) {
+        return { error: ghostError.message };
+      }
+    }
     return { success: true };
   }
 
   const sourceId = addedIds[0];
   const pollResult = await waitForYouTubeSourceOutcome(notebookId, sourceId, tokens, {
-    maxWaitMs: options?.maxWaitMs ?? 25000,
-    pollIntervalMs: options?.pollIntervalMs ?? 1000
+    maxWaitMs: pollOpts.maxWaitMs,
+    pollIntervalMs: pollOpts.pollIntervalMs
   });
 
   if (pollResult.outcome === 'error') {
     // Remove the broken YouTube stub before uploading the transcript source
-    try {
-      await NotebookLMAPI.deleteSources(notebookId, [sourceId], tokens);
-    } catch (e) {
-      // Best-effort cleanup
-    }
+    await deleteSourceIdsWithRetry(notebookId, [sourceId], tokens, {
+      retryDelayMs: pollOpts.deleteRetryDelayMs
+    });
     return await runTranscriptFallback();
   }
 
