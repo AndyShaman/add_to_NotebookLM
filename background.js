@@ -1787,9 +1787,9 @@ function matchesYouTubeSourceVideoId(src, videoId) {
     return src.videoId.trim() === videoId;
   }
   if (typeof YouTubeTranscript !== 'undefined') {
-    const urlCandidate = src.url ? YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.url) : null;
-    if (urlCandidate?.videoId) {
-      return urlCandidate.videoId === videoId;
+    if (typeof src.url === 'string' && src.url.trim()) {
+      const urlCandidate = YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.url);
+      return urlCandidate?.videoId === videoId;
     }
     const titleCandidate = src.title ? YouTubeTranscript.isTranscriptFallbackCandidateUrl(src.title) : null;
     if (titleCandidate?.videoId) {
@@ -1852,7 +1852,11 @@ async function reconcileGhostYouTubeStub(
     return { action: 'unknown' };
   }
 
-  const sources = Array.isArray(nb?.sources) ? nb.sources : [];
+  if (!nb || !nb.id || !Array.isArray(nb.sources)) {
+    return { action: 'unknown' };
+  }
+
+  const sources = nb.sources;
   const matching = sources.filter(s => matchesYouTubeSourceVideoId(s, videoId));
   const errorIds = matching.filter(s => s.status === STATUS.ERROR).map(s => s.id);
   const pendingIds = matching
