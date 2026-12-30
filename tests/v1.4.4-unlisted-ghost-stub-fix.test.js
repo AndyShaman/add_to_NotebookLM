@@ -1110,3 +1110,339 @@ describe('v1.4.4 version bump', () => {
     assert.equal(manifest.version, '1.4.4');
   });
 });
+
+describe('v1.4.4 Round 2 review regression & mutation-killer tests', () => {
+  const TOKENS = { at: 'token-at', bl: 'boq_bl', authuser: 0 };
+  const VIDEO_ID = 'abc12345678';
+  const VIDEO_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
+  const OTHER_URL = 'https://www.youtube.com/watch?v=other999999';
+  const OPTS = { tabId: 42, pollIntervalMs: 1, maxWaitMs: 50, deleteRetryDelayMs: 1 };
+  const ACCESS = {
+    videoId: VIDEO_ID,
+    title: 'Public Video',
+    channel: 'Channel',
+    isPrivate: false,
+    isUnlisted: false,
+    isCrawlable: true,
+    matchesTab: true
+  };
+
+  const ytSource = (id, status, extra = {}) => ({
+    id,
+    title: 'Plain Video Title',
+    type: 'youtube',
+    typeCode: 9,
+    url: null,
+    videoId: VIDEO_ID,
+    status,
+    ...extra
+  });
+  const notebook = sources => ({ id: 'nb-1', title: 'NB', sources });
+  const plain = value => JSON.parse(JSON.stringify(value));
+
+  function makeAuthError() {
+    const err = new Error('RPC call failed: 401');
+    err.status = 401;
+    err.isAuthError = true;
+    return err;
+  }
+
+  // Harness with recording mocks; `api` overrides the defaults (izAoDd throws empty payload)
+  function setup({ api = {}, access = ACCESS } = {}) {
+    const log = { addUrl: 0, addText: 0, deleted: [], events: [] };
+    const harness = loadBackgroundHarness({
+      apiOverrides: {
+        addSource: async () => {
+          log.addUrl += 1;
+          throw new Error('RPC izAoDd failed: empty payload');
+        },
+        getNotebook: async () => notebook([]),
+        deleteSources: async (_nb, ids) => {
+          log.deleted.push(...ids);
+          log.events.push(...ids.map(id => `delete:${id}`));
+          return { success: true, deletedCount: ids.length, failedCount: 0 };
+        },
+        addTextSource: async () => {
+          log.addText += 1;
+          log.events.push('addText');
+          return 'ok';
+        },
+        ...api
+      },
+      transcriptOverrides: {
+        getVideoAccessInfo: async () => access,
+        extractTranscriptFromTab: async () => ({
+          videoId: VIDEO_ID,
+          title: 'Public Video',
+          channel: 'Channel',
+          segments: [{ timestamp: '0:00', text: 'Round 2 transcript' }]
+        })
+      }
+    });
+    const run = () => harness.addSource('nb-1', VIDEO_URL, TOKENS, OPTS);
+    return { ...harness, log, run };
+  }
+
+  // getNotebook mock: returns the first snapshot once, then the second one forever
+  const settling = (first, then) => {
+    let calls = 0;
+    return async () => notebook(calls++ === 0 ? first : then);
+  };
+
+  it('P1-1: title URL never overrides a conflicting videoId', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () =>
+          notebook([
+            ytSource('other-vid-conflict', 3, { videoId: 'other999999', title: VIDEO_URL }),
+            ytSource('ghost-1', 3)
+          ])
+      }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['ghost-1']);
+  });
+
+  it('P1-1: title URL never overrides a conflicting url', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () =>
+          notebook([
+            ytSource('other-url-conflict', 3, { videoId: null, url: OTHER_URL, title: VIDEO_URL }),
+            ytSource('ghost-1', 3)
+          ])
+      }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['ghost-1']);
+  });
+
+  it('P1-1: a source matching only by url is deleted', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () =>
+          notebook([ytSource('url-only', 3, { videoId: null, url: VIDEO_URL, title: 'Plain Title' })])
+      }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['url-only']);
+  });
+
+  it('P1-2: 401 on a later poll in the ghost-stub recovery path is returned as an error', async () => {
+    let calls = 0;
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () => {
+          if (calls++ === 0) return notebook([ytSource('ghost-1', 5)]);
+          throw makeAuthError();
+        }
+      }
+    });
+    const res = await run();
+    assert.ok(res.error && res.error.includes('401'), `expected 401 auth error, got ${JSON.stringify(res)}`);
+    assert.equal(res.success, undefined);
+    assert.equal(log.addText, 0);
+  });
+
+  it('P1-2: 401 on a later poll in the addedIds polling path is returned as an error', async () => {
+    let calls = 0;
+    const { run } = setup({
+      api: {
+        addSource: async () => makeWrbResponse('izAoDd', [[[['src-1']]]]),
+        getNotebook: async () => {
+          if (calls++ === 0) return notebook([ytSource('src-1', 1)]);
+          throw makeAuthError();
+        }
+      }
+    });
+    const res = await run();
+    assert.ok(res.error && res.error.includes('401'), `expected 401 auth error, got ${JSON.stringify(res)}`);
+    assert.equal(res.success, undefined);
+  });
+
+  it('P1-3: pend-a READY, pend-b ERROR deletes only pend-b and uploads no duplicate', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: settling(
+          [ytSource('pend-a', 1), ytSource('pend-b', 5)],
+          [ytSource('pend-a', 2), ytSource('pend-b', 3)]
+        )
+      }
+    });
+    const res = await run();
+    assert.deepEqual(log.deleted, ['pend-b']);
+    assert.equal(log.addText, 0);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('P1-3: pend-a ERROR, pend-b READY deletes only pend-a and uploads no duplicate', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: settling(
+          [ytSource('pend-a', 1), ytSource('pend-b', 5)],
+          [ytSource('pend-a', 3), ytSource('pend-b', 2)]
+        )
+      }
+    });
+    const res = await run();
+    assert.deepEqual(log.deleted, ['pend-a']);
+    assert.equal(log.addText, 0);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('P1-3: both pending sources ERROR are deleted before the transcript upload', async () => {
+    const { log, run } = setup({
+      api: {
+        getNotebook: settling(
+          [ytSource('pend-a', 1), ytSource('pend-b', 5)],
+          [ytSource('pend-a', 3), ytSource('pend-b', 3)]
+        )
+      }
+    });
+    const res = await run();
+    assert.deepEqual([...log.deleted].sort(), ['pend-a', 'pend-b']);
+    assert.deepEqual(log.events.slice(0, 2).sort(), ['delete:pend-a', 'delete:pend-b']);
+    assert.deepEqual(log.events.slice(2), ['addText']);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('P2-1: empty added ids and no matching source runs the transcript fallback', async () => {
+    const { log, run } = setup({
+      api: { addSource: async () => makeWrbResponse('izAoDd', [[]]) }
+    });
+    const res = await run();
+    assert.equal(log.addText, 1, 'must not report success without any content');
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('P2-1: empty added ids and a non-auth getNotebook failure stays success without duplicate upload', async () => {
+    const { log, run } = setup({
+      api: {
+        addSource: async () => makeWrbResponse('izAoDd', [[]]),
+        getNotebook: async () => {
+          throw new Error('Failed to fetch');
+        }
+      }
+    });
+    const res = await run();
+    assert.deepEqual(plain(res), { success: true });
+    assert.equal(log.addText, 0);
+  });
+
+  it('mutation #1: isUnlisted alone (isCrawlable: true) skips addSource and uploads the transcript', async () => {
+    const { log, run } = setup({ access: { ...ACCESS, isUnlisted: true, isCrawlable: true } });
+    const res = await run();
+    assert.equal(log.addUrl, 0);
+    assert.equal(log.addText, 1);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('mutation #2: a stub identified only by videoId is deleted', async () => {
+    const { log, run } = setup({
+      api: { getNotebook: async () => notebook([ytSource('ghost-1', 3)]) }
+    });
+    await run();
+    assert.deepEqual(log.deleted, ['ghost-1']);
+  });
+
+  it('mutation #3: PREPARING (5) -> ERROR (3) deletes the stub and uploads the transcript', async () => {
+    const { log, run } = setup({
+      api: { getNotebook: settling([ytSource('ghost-1', 5)], [ytSource('ghost-1', 3)]) }
+    });
+    const res = await run();
+    assert.deepEqual(log.events, ['delete:ghost-1', 'addText']);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('mutation #3: PREPARING (5) -> READY (2) skips delete and transcript', async () => {
+    const { log, run } = setup({
+      api: { getNotebook: settling([ytSource('ghost-1', 5)], [ytSource('ghost-1', 2)]) }
+    });
+    const res = await run();
+    assert.deepEqual(log.events, []);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('retries deleteSources once when the first attempt throws, then uploads the transcript', async () => {
+    let attempts = 0;
+    const { log, run } = setup({
+      api: {
+        getNotebook: async () => notebook([ytSource('ghost-1', 3)]),
+        deleteSources: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('Failed to fetch');
+          return { success: true, deletedCount: 1, failedCount: 0 };
+        }
+      }
+    });
+    const res = await run();
+    assert.equal(attempts, 2);
+    assert.equal(log.addText, 1);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('raw izAoDd wrb.fr error frame through the real RPC path cleans up the stub and uploads the transcript', async () => {
+    const { sandbox, NotebookLMAPI, log, run } = setup({
+      api: { getNotebook: async () => notebook([ytSource('ghost-1', 3)]) }
+    });
+    // Drop the addSource mock: restore the real method from a fresh background.js
+    NotebookLMAPI.addSource = loadBackgroundHarness().NotebookLMAPI.addSource;
+    const rpcIds = [];
+    sandbox.AbortController = AbortController;
+    sandbox.fetch = async url => {
+      rpcIds.push(new URL(url).searchParams.get('rpcids'));
+      return {
+        ok: true,
+        status: 200,
+        url,
+        text: async () => ')]}\'\n\n107\n[["wrb.fr","izAoDd",null,null,null,[9],"generic"]]\n'
+      };
+    };
+    const res = await run();
+    assert.deepEqual(rpcIds, ['izAoDd']);
+    assert.deepEqual(log.events, ['delete:ghost-1', 'addText']);
+    assert.deepEqual(plain(res), { success: true });
+  });
+
+  it('getVideoAccessInfo prefers #movie_player over ytInitialPlayerResponse for the same videoId', async () => {
+    const yt = loadModule('lib/youtube-transcript.js');
+    const response = (isUnlisted, isCrawlable) => ({
+      videoDetails: { videoId: VIDEO_ID, title: 'Same Video', isCrawlable },
+      microformat: { playerMicroformatRenderer: { isUnlisted } }
+    });
+    const env = createFakeYouTubeEnv({
+      url: VIDEO_URL,
+      moviePlayerResponse: response(true, false),
+      initialPlayerResponse: response(false, true)
+    });
+    const info = await runWithFakeChromeScripting(env, () => yt.getVideoAccessInfo(42, VIDEO_ID));
+    assert.equal(info.isUnlisted, true);
+    assert.equal(info.isCrawlable, false);
+  });
+
+  it('extractTranscriptFromTab recognizes the timeline-view target-id and #shorts-player metadata', async () => {
+    const yt = loadModule('lib/youtube-transcript.js');
+    const panel = makeFakePanel({
+      targetId: 'engagement-panel-timeline-view-consolidated',
+      panelTag: '',
+      visibility: 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED'
+    });
+    const env = createFakeYouTubeEnv({
+      url: 'https://www.youtube.com/shorts/shortVid123',
+      shortsPlayerResponse: {
+        videoDetails: { videoId: 'shortVid123', title: 'Short Title', author: 'Short Author' }
+      },
+      panels: [panel],
+      onTranscriptBtnClick: () => {
+        panel.state.modernSegments = [{ ts: '0:00', text: 'Short line' }];
+      }
+    });
+    const result = await runWithFakeChromeScripting(env, () =>
+      yt.extractTranscriptFromTab(42, 'shortVid123', { timeoutMs: 2000 })
+    );
+    assert.equal(result.title, 'Short Title');
+    assert.equal(result.channel, 'Short Author');
+    assert.deepEqual(plain(result.segments), [{ timestamp: '0:00', text: 'Short line' }]);
+    assert.equal(panel.state.closedClicks, 0, 'pre-existing expanded panel must be recognized and left open');
+  });
+});
