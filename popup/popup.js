@@ -34,6 +34,65 @@ let isOperationBusy = false;
 let isParseActive = false;
 let activeParseNotebookId = null;
 let isReviewPromptInFlight = false;
+let isPopupClosing = false;
+let pendingReviewConfirm = null;
+const REVIEW_PROMPT_MIN_VISIBLE_MS = 2500;
+
+function clearPendingReviewConfirm({ confirm = false } = {}) {
+  if (!pendingReviewConfirm) return;
+  const entry = pendingReviewConfirm;
+  clearTimeout(entry.timerId);
+  pendingReviewConfirm = null;
+  if (entry.guardPort) {
+    try {
+      if (confirm) entry.guardPort.postMessage({ type: 'confirmed' });
+      entry.guardPort.disconnect();
+    } catch (_) {
+      // Ignore already-disconnected port
+    }
+  }
+}
+
+function releasePendingReviewConfirm() {
+  if (!pendingReviewConfirm) return;
+  const { claimedAt, previousState } = pendingReviewConfirm;
+  clearPendingReviewConfirm({ confirm: false });
+  try {
+    chrome.runtime.sendMessage({
+      cmd: 'review-prompt-release',
+      claimedAt,
+      previousState
+    });
+  } catch (_) {
+    // Non-fatal
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', () => {
+    isPopupClosing = true;
+    releasePendingReviewConfirm();
+  });
+}
+
+// Best-effort optional host permission request for non-www YouTube hosts (m.youtube.com, youtube.com)
+// inside the user click gesture so transcript fallback can read the tab without new mandatory permissions
+async function ensureNonWwwYouTubePermission(url) {
+  if (!url || !chrome.permissions) return;
+  try {
+    const urlObj = new URL(url);
+    const host = urlObj.hostname.toLowerCase();
+    if (host === 'm.youtube.com' || host === 'youtube.com') {
+      const originPattern = `${urlObj.origin}/*`;
+      const hasPermission = await chrome.permissions.contains({ origins: [originPattern] });
+      if (!hasPermission) {
+        await chrome.permissions.request({ origins: [originPattern] });
+      }
+    }
+  } catch (_) {
+    // Non-fatal: public URL add still works without host scripting permission
+  }
+}
 
 async function init() {
   // Initialize localization first
@@ -416,40 +475,44 @@ async function handleAddToNotebook() {
         showStatus('error', response.error);
       } else {
         await chrome.storage.sync.set({ lastNotebook: notebookId });
-        const videosAddedText = t('popup_videosAdded', 'videos added!');
-        showStatus('success', `✓ ${videoUrls.length} ${videosAddedText}`);
         await recordImportSuccess();
-
-        setTimeout(() => {
-          const notebook = notebooks.find(n => n.id === notebookId);
+        const notebook = notebooks.find(n => n.id === notebookId);
+        if (notebook) {
           showSuccessWithActions(notebook, videoUrls.length);
-          maybeShowReviewPrompt();
-        }, 500);
+        } else {
+          const videosAddedText = t('popup_videosAdded', 'videos added!');
+          showStatus('success', `✓ ${videoUrls.length} ${videosAddedText}`);
+        }
+        maybeShowReviewPrompt();
       }
     } else {
       // Single URL (video or regular page)
+      if (youtubePageType === 'video') {
+        await ensureNonWwwYouTubePermission(currentTab.url);
+      }
       const loadingText = t('popup_loading', 'Adding to notebook...');
       showStatus('loading', loadingText);
 
       const response = await sendMessage({
         cmd: 'add-source',
         notebookId: notebookId,
-        url: currentTab.url
+        url: currentTab.url,
+        tabId: currentTab.id
       });
 
       if (response.error) {
         showStatus('error', response.error);
       } else {
         await chrome.storage.sync.set({ lastNotebook: notebookId });
-        const successText = t('popup_success', 'Added successfully!');
-        showStatus('success', `✓ ${successText}`);
         await recordImportSuccess();
-
-        setTimeout(() => {
-          const notebook = notebooks.find(n => n.id === notebookId);
+        const notebook = notebooks.find(n => n.id === notebookId);
+        if (notebook) {
           showSuccessWithActions(notebook);
-          maybeShowReviewPrompt();
-        }, 500);
+        } else {
+          const successText = t('popup_success', 'Added successfully!');
+          showStatus('success', `✓ ${successText}`);
+        }
+        maybeShowReviewPrompt();
       }
     }
   } catch (error) {
@@ -482,14 +545,14 @@ async function handleAddAsPdf() {
       showStatus('error', t('popup_pdfError', 'Cannot capture this page as PDF'));
     } else {
       await chrome.storage.sync.set({ lastNotebook: notebookId });
-      showStatus('success', `✓ ${t('popup_pdfSuccess', 'Page added as PDF!')}`);
       await recordImportSuccess();
-
-      setTimeout(() => {
-        const notebook = notebooks.find(n => n.id === notebookId);
-        if (notebook) showSuccessWithActions(notebook);
-        maybeShowReviewPrompt();
-      }, 500);
+      const notebook = notebooks.find(n => n.id === notebookId);
+      if (notebook) {
+        showSuccessWithActions(notebook);
+      } else {
+        showStatus('success', `✓ ${t('popup_pdfSuccess', 'Page added as PDF!')}`);
+      }
+      maybeShowReviewPrompt();
     }
   } catch (error) {
     showStatus('error', t('popup_pdfError', 'Cannot capture this page as PDF'));
@@ -619,6 +682,7 @@ function showSuccessWithActions(
   const addedToText = t('popup_addedTo', 'Added to');
   const openNotebookText = t('popup_openNotebook', 'Open Notebook');
 
+  releasePendingReviewConfirm();
   statusDiv.className = 'status success';
   statusDiv.textContent = '';
 
@@ -658,16 +722,36 @@ async function recordImportSuccess() {
 // Ask for a Chrome Web Store review after 5 successful imports (non-nagging, max 2 shows, 14-day cooldown)
 async function maybeShowReviewPrompt() {
   if (typeof ReviewPrompt === 'undefined' || !ReviewPrompt) return;
-  if (isReviewPromptInFlight) return;
+  if (isReviewPromptInFlight || isPopupClosing) return;
   if (!statusDiv || !statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) return;
 
   isReviewPromptInFlight = true;
+  let guardPort = null;
+  let guardId = null;
   try {
-    const claim = await sendMessage({ cmd: 'review-prompt-claim' });
-    if (!claim || !claim.show) return;
+    if (chrome.runtime && typeof chrome.runtime.connect === 'function') {
+      guardId = `rp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      try {
+        guardPort = chrome.runtime.connect({ name: `review-prompt-guard:${guardId}` });
+      } catch (_) {
+        guardPort = null;
+        guardId = null;
+      }
+    }
 
-    // The success message may have been replaced while claiming in background
-    if (!statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) {
+    const claim = await sendMessage({ cmd: 'review-prompt-claim', guardId });
+    if (!claim || !claim.show) {
+      if (guardPort) {
+        try { guardPort.disconnect(); } catch (_) {}
+      }
+      return;
+    }
+
+    // The popup closed or success message was replaced while claiming in background
+    if (isPopupClosing || !statusDiv.classList.contains('success') || statusDiv.querySelector('.review-prompt')) {
+      if (guardPort) {
+        try { guardPort.disconnect(); } catch (_) {}
+      }
       try {
         await sendMessage({
           cmd: 'review-prompt-release',
@@ -693,6 +777,7 @@ async function maybeShowReviewPrompt() {
     rateBtn.className = 'btn btn-secondary';
     rateBtn.textContent = t('review_rate', 'Rate it ★');
     rateBtn.addEventListener('click', async () => {
+      clearPendingReviewConfirm({ confirm: true });
       promptDiv.remove();
       try {
         await sendMessage({ cmd: 'review-prompt-rate' });
@@ -706,6 +791,7 @@ async function maybeShowReviewPrompt() {
     laterBtn.className = 'review-later';
     laterBtn.textContent = t('review_later', 'Not now');
     laterBtn.addEventListener('click', async () => {
+      clearPendingReviewConfirm({ confirm: true });
       promptDiv.remove();
       try {
         await sendMessage({ cmd: 'review-prompt-dismiss' });
@@ -719,7 +805,21 @@ async function maybeShowReviewPrompt() {
     promptDiv.appendChild(textDiv);
     promptDiv.appendChild(actionsDiv);
     statusDiv.appendChild(promptDiv);
+
+    // Only count the show if the user actually keeps the popup open long enough to see it
+    clearPendingReviewConfirm({ confirm: true });
+    pendingReviewConfirm = {
+      claimedAt: claim.claimedAt,
+      previousState: claim.previousState,
+      guardPort,
+      timerId: setTimeout(() => {
+        clearPendingReviewConfirm({ confirm: true });
+      }, REVIEW_PROMPT_MIN_VISIBLE_MS)
+    };
   } catch (_) {
+    if (guardPort) {
+      try { guardPort.disconnect(); } catch (__) {}
+    }
     // Non-fatal: messaging/storage errors must never break the popup
   } finally {
     isReviewPromptInFlight = false;
@@ -759,6 +859,11 @@ async function handleCreateNotebook() {
       Boolean(currentTab?.url?.includes('youtube.com'));
     const emoji = isYouTube ? '📺' : '📔';
 
+    // Request non-www YouTube host permission inside the user click gesture BEFORE async RPCs
+    if (isYouTube && currentTab?.url) {
+      await ensureNonWwwYouTubePermission(currentTab.url);
+    }
+
     // Create notebook
     const createResponse = await sendMessage({
       cmd: 'create-notebook',
@@ -779,7 +884,8 @@ async function handleCreateNotebook() {
       const addResponse = await sendMessage({
         cmd: 'add-source',
         notebookId: notebook.id,
-        url: currentTab.url
+        url: currentTab.url,
+        tabId: currentTab.id
       });
       addFailed = !!addResponse?.error;
     }
@@ -927,6 +1033,7 @@ function extractPageLinks() {
 
 // Show status message
 function showStatus(type, message) {
+  releasePendingReviewConfirm();
   statusDiv.className = `status ${type}`;
 
   statusDiv.textContent = '';
